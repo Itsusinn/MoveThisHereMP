@@ -191,6 +191,10 @@ static void StackedRemovalRequests()
     UnityEngine.Time.unscaledTime = 101.5f;
     HaulingPointNet.RequestDespawn(first);
     Equal(3, PacketSenderAPI.Pending.Count, "Retry allowed after the cooldown");
+
+    UnityEngine.Time.unscaledTime = 50f;
+    HaulingPointNet.RequestDespawn(first);
+    Equal(4, PacketSenderAPI.Pending.Count, "A clock that went backwards does not block removal");
     PacketSenderAPI.Pending.Clear();
 }
 

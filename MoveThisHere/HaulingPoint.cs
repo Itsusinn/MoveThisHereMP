@@ -230,11 +230,19 @@ namespace MoveThisHere
 
         internal void ApplyNetworkState(float capacity, bool selfDestruct, bool spill, bool allowBottle)
         {
+            capacity = ClampCapacity(capacity);
             if (userMaxCapacity == capacity && storage.capacityKg == capacity && willSelfDestruct == selfDestruct
                 && willSpill == spill && allowManualPumpingStationFetching == allowBottle) return;
 
             ApplySettings(capacity, selfDestruct, spill, allowBottle);
         }
+
+        /// <summary>
+        /// Keeps capacity from blueprints or the network inside the slider's range;
+        /// OnSpawn only clamps values loaded from the save.
+        /// </summary>
+        private float ClampCapacity(float capacity) =>
+            float.IsNaN(capacity) ? userMaxCapacity : Mathf.Clamp(capacity, 0f, totalMaxCapacity);
 
         /// <summary>
         /// Auto-Bottle off keeps duplicants away from both liquid and gas hand pumps.
@@ -256,6 +264,7 @@ namespace MoveThisHere
         /// </summary>
         private void ApplySettings(float capacity, bool selfDestruct, bool spill, bool allowBottle)
         {
+            capacity = ClampCapacity(capacity);
             userMaxCapacity = capacity;
             storage.capacityKg = capacity;
             willSelfDestruct = selfDestruct;
@@ -313,8 +322,9 @@ namespace MoveThisHere
                 bool allowManualPumpingStationFetching = token_allowManualPumpingStationFetching.Value<bool>();
 				
 				targetHaulingPoint.ApplySettings(userMaxCapacity, willSelfDestruct, willSpill, allowManualPumpingStationFetching);
-				// No-op outside a session; in one, blueprint settings reach the other peers.
-				targetHaulingPoint.NotifyNetworkDirty();
+				// Deliberately not sent to the network: Blueprints may run this on several peers,
+				// before stacked markers have matching names, so a cell + name packet could
+				// overwrite the wrong marker. See README, Known limitations.
 			}
 		}
 

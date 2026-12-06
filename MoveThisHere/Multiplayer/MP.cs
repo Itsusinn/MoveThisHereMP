@@ -64,8 +64,24 @@ namespace MoveThisHere.Multiplayer
 		/// The single authority switch. Client means "in a session but not the host",
 		/// which is what every removal and settings path has always assumed.
 		/// </summary>
-		public static SessionRole Role =>
-			!InSession ? SessionRole.Solo : IsHost ? SessionRole.Host : SessionRole.Client;
+		public static SessionRole Role
+		{
+			get
+			{
+				if (!InSession) return SessionRole.Solo;
+				if (IsHost) return SessionRole.Host;
+				// Neither side confirmed (API drift): keep the old client fallback so items
+				// never drop twice, but say so once instead of failing silently.
+				if (!IsClient && !_warnedUnknownRole)
+				{
+					_warnedUnknownRole = true;
+					UnityEngine.Debug.LogWarning("[MoveThisHere/MP] session reports neither host nor client; treating this peer as a client");
+				}
+				return SessionRole.Client;
+			}
+		}
+
+		private static bool _warnedUnknownRole;
 
 		public static ulong LocalId
 		{

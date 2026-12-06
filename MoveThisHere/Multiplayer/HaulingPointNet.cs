@@ -120,7 +120,7 @@ namespace MoveThisHere.Multiplayer
 			try { point.ApplyNetworkState(packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle); }
 			finally { MP.Applying = wasApplying; }
 
-			if (MP.IsHost)
+			if (MP.Role == SessionRole.Host)
 			{
 				// The origin may already have applied another host update.
 				PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable);
@@ -146,7 +146,7 @@ namespace MoveThisHere.Multiplayer
 
 		public static void ApplyRename(HaulingPointRenamePacket packet)
 		{
-			if (!MP.InSession || (packet.Request && !MP.IsHost) || packet.Key == packet.Name) return;
+			if (MP.Role == SessionRole.Solo || (packet.Request && MP.Role != SessionRole.Host) || packet.Key == packet.Name) return;
 
 			var point = Find(packet.Cell, packet.Key, out _, out _);
 			if (point == null) return;
@@ -156,7 +156,7 @@ namespace MoveThisHere.Multiplayer
 			if (named == null) return;
 
 			HaulingPointRenamePatch.SetLocalName(named, packet.Name);
-			if (MP.IsHost)
+			if (MP.Role == SessionRole.Host)
 			{
 				packet.Request = false;
 				PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable);
@@ -194,7 +194,8 @@ namespace MoveThisHere.Multiplayer
 			var expired = new List<(int Cell, string Key)>();
 			foreach (var entry in LastRequestAt)
 			{
-				if (now - entry.Value >= RequestCooldown) expired.Add(entry.Key);
+				// A clock that went backwards (new session, tests) must not lock a marker out.
+				if (now < entry.Value || now - entry.Value >= RequestCooldown) expired.Add(entry.Key);
 			}
 			foreach (var id in expired) LastRequestAt.Remove(id);
 		}
@@ -223,7 +224,7 @@ namespace MoveThisHere.Multiplayer
 			if (packet.Request)
 			{
 				// Only the host acts on a request.
-				if (!MP.IsHost) return;
+				if (MP.Role != SessionRole.Host) return;
 
 				var requested = Find(packet.Cell, packet.Key, out bool cellHasPoint, out _);
 				if (requested == null)

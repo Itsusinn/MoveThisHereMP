@@ -15,7 +15,7 @@ The mod adds one temporary building, the **Hauling Point**, designed for fast, p
 - **Instant drop on removal:** Clicking **Remove** (or using the deconstruct tool) deletes the marker immediately and drops its contents on that cell.
 - **Gram-level capacity:** Adjust maximum capacity down to 1 g (useful for liquid locks). Capacities below 0.1 kg may display as rounded values in ONI's UI, but duplicants still deliver the exact configured amount.
 - **User-menu toggles:**
-  - **Auto-Bottle** — allow duplicants to draw liquids from hand pumps.
+  - **Auto-Bottle** — allow duplicants to draw from liquid and gas hand pumps. When off, both kinds are blocked, including for settings applied by copy settings or a blueprint.
   - **Auto-Drop** — automatically remove the marker and drop its contents once full.
   - **Auto-Spill** — release liquids and gases directly into the world on removal instead of dropping bottles or canisters.
 - **Localization:** Includes English (`en.po`) and Chinese (`zh.po`) translations.
@@ -157,7 +157,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Session role | `Solo` (no session), `Host`, `Client`, read through `MP.Role` | `Multiplayer/SessionRole.cs`, `Multiplayer/MP.cs` |
 | Marker removal | Solo and host: Alive → Removed (drop, then delete; the host also broadcasts). Client: Alive → Requested (one request per marker per second) → Removed when the host's broadcast arrives | `DeconstructableHaulingPoint.OnDeconstruct`, `HaulingPointNet.RequestDespawn` / `ApplyDespawn` |
 | Settings edit | Idle → Pending (captured at edit time, 0.2 s debounce) → committed by the host or sent to it | `HaulingPointNet.PendingState` |
-| Settings values | A whole settings set is written only by `HaulingPoint.ApplySettings`, which also derives the Auto-Bottle fetch filter | `HaulingPoint.cs` |
+| Settings values | A whole settings set is written only by `HaulingPoint.ApplySettings`, which clamps capacity to the slider range and derives the Auto-Bottle fetch filter | `HaulingPoint.cs` |
 | Packet direction | `Request = true`: client → host; `false`: host → all clients | `Multiplayer/HaulingPointPackets.cs` |
 | Placement tracking | Idle → Tracking (tool, cell, previous marker) for one `TryBuild`, restored by its finalizer | `Multiplayer/BuildToolPatch.cs` |
 
@@ -177,6 +177,8 @@ Each state machine has one owner; change it there rather than re-deriving its st
 1. **Dropped items on remote peers** depend on ONI Together's spawn sync. If dropped items do not appear for a client, run a manual hard sync.
 2. **Stacked hauling points on one cell** are addressed by cell + `UserNameable` name for settings and removal, so operations require a unique matching name on the receiving peer. If a rename is still syncing, retry once names agree on all peers. If an older save contains duplicate names on one cell, give those markers distinct names in single player before hosting.
 3. **Matching mod versions required:** All peers must run the same versions of ONI Together and MoveThisHere, per ONI Together's protocol and mod validation.
+4. **Blueprint settings are not synced:** settings applied by the Blueprints mod are set on each peer that runs the blueprint, but not sent over the network, because stacked markers may not have matching names yet. Adjust the marker afterwards (or use copy settings) to sync them.
+5. **Unknown session role:** if ONI Together reports neither host nor client (API drift), the peer is treated as a client and one `[MoveThisHere/MP]` warning is logged. On a host this disables Auto-Drop and removal for that session.
 
 ### In-game test plan
 
@@ -191,7 +193,7 @@ Run with a host and one or two clients (two or three machines):
 - [ ] Client toggles Auto-Drop / Auto-Spill / Auto-Bottle → host matches.
 - [ ] Client clicks Remove → disappears on both, items drop once.
 - [ ] Client removes two markers stacked on one cell within a second → both disappear everywhere, items drop once each.
-- [ ] Copy settings (or apply a blueprint) from a marker with Auto-Bottle off → duplicants skip both liquid and gas hand pumps, and in a session the settings match on every peer.
+- [ ] Copy settings or apply a blueprint from a marker with Auto-Bottle off → duplicants skip both liquid and gas hand pumps. In a session, copied settings match on every peer.
 - [ ] Rename one of two markers on the same cell, then change its capacity and remove it → the other marker keeps its settings and remains on every peer.
 - [ ] Move the same marker's slider on host and client within 0.2 seconds → every peer converges on the same value.
 - [ ] Host fills a marker with Auto-Drop on → disappears on both when full.
