@@ -1,3 +1,3 @@
-title: Move This Here
+title: Move This Here (Multiplayer)
 description: 'Temporary designations to move items to a specific place. Multiplayer-aware: syncs placement, removal and settings when ONI Together is installed.'
-staticID: MoveThisHere
+staticID: MoveThisHereMP
