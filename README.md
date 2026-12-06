@@ -28,10 +28,13 @@ The implementation and its known limitations are documented in
 source/MoveThisHere/   mod source (netstandard2.1, references ONI_Together_API)
 mods/MoveThisHere/     mod.yaml / mod_info.yaml / anim / locales
 dist/MoveThisHere/     build output, ready to copy into the game's mods folder
-_tools/                vendored .NET SDK + reference sources (git-ignored)
+_tools/                optional local SDK, reference assemblies and build cache (git-ignored)
 ```
 
 ## Build
+
+The build uses the .NET 8 SDK from `_tools\dotnet` when available, or `dotnet`
+from `PATH`. It defaults to the game's standard Windows Steam path.
 
 ```powershell
 build.cmd
@@ -45,6 +48,19 @@ build.cmd -ONIPath "D:\SteamLibrary\steamapps\common\OxygenNotIncluded"
 
 The build assembles a ready-to-use folder in `dist/MoveThisHere/`
 (dll + `ONI_Together_API.dll` + anim + locales + yaml).
+
+## Test
+
+```powershell
+build.cmd -Configuration Release -Test
+```
+
+This builds the mod, checks the package contents and packet compatibility using
+the packaged DLLs, then exercises the multiplayer handlers against simulated
+game state and message delivery.
+Pass `-ONIPath` for a non-default game installation. For placement, removal,
+and live multiplayer sync, use the
+[in-game test plan](MULTIPLAYER.md#test-plan-host--clients-two-or-three-machines).
 
 ## Install
 

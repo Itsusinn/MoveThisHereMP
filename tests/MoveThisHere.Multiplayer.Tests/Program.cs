@@ -1,0 +1,297 @@
+using MoveThisHere;
+using MoveThisHere.Multiplayer;
+using ONI_Together_API.Networking;
+
+var failures = 0;
+Run("Repeated TryBuild does not create a remote marker", RepeatedBuild);
+Run("A new marker on a cell with an existing marker is sent", StackedBuild);
+Run("A solid cell is rejected locally and on the receiving peer", SolidCellBuild);
+Run("Local and remote markers both use Vacuum", PlacementMaterial);
+Run("Native instant build uses the same material and temperature", InstantPlacementMaterial);
+Run("Stale marker name never updates or removes another marker", StaleName);
+Run("Stacked markers require a unique exact name for updates and removal", MatchStackedMarkers);
+Run("A rename changes the same stacked marker on host and client", RenameStackedMarker);
+Run("Despawn requests clean up ghost copies only when the host cell is empty", DespawnGhost);
+Run("Concurrent host and client settings converge on every peer", ConcurrentSettings);
+Run("Debounced client edit survives an intervening broadcast", ClientEditDuringDebounce);
+Run("Debounced host edit is committed locally as well as broadcast", HostEditDuringDebounce);
+return failures == 0 ? 0 : 1;
+
+void Run(string name, Action test)
+{
+    try
+    {
+        test();
+        Console.WriteLine($"PASS {name}");
+    }
+    catch (Exception error)
+    {
+        failures++;
+        Console.Error.WriteLine($"FAIL {name}: {error.Message}");
+    }
+}
+
+static void RepeatedBuild()
+{
+    var (_, remote) = PlaceOnce();
+    const int cell = 5;
+    var sent = TryBuild(cell, createsBuilding: false);
+    if (sent != null) BuildPacketPatch.Prefix(sent);
+    Equal(true, ReferenceEquals(remote, Grid.Objects[cell, 0]), "Existing remote marker was preserved");
+}
+
+static void PlacementMaterial()
+{
+    var (local, remote) = PlaceOnce();
+    Equal("Vacuum", remote.Material, "Remote material");
+    Equal(remote.Material, local.Material, "Local material");
+    Equal(false, DebugHandler.InstantBuildMode, "Debug flag restored after a normal build");
+}
+
+static void StackedBuild()
+{
+    var (local, remote) = PlaceOnce();
+    const int cell = 5;
+    Grid.Objects[cell, 0] = local;
+    var packet = TryBuild(cell, createsBuilding: true);
+    Equal(true, packet != null && packet.InstantBuild, "New placement sent despite the occupied layer");
+    Grid.Objects[cell, 0] = remote;
+    BuildPacketPatch.Prefix(packet);
+    Equal(false, ReferenceEquals(remote, Grid.Objects[cell, 0]), "New remote marker was placed");
+}
+
+static void SolidCellBuild()
+{
+    const int cell = 6;
+    MP.UsePeer(1);
+    Grid.Solid[cell] = true;
+    try
+    {
+        Equal<BuildPacket>(null, TryBuild(cell, createsBuilding: false), "Rejected placement was not sent");
+        Equal(false, BuildPacketPatch.Prefix(new BuildPacket(cell, true)), "Rejected packet did not fall through");
+        Equal<UnityEngine.GameObject>(null, Grid.Objects[cell, 0], "Solid cell remained empty");
+    }
+    finally { Grid.Solid[cell] = false; }
+}
+
+static void InstantPlacementMaterial()
+{
+    DebugHandler.InstantBuildMode = true;
+    try
+    {
+        var (local, remote) = PlaceOnce();
+        Equal((remote.Material, remote.Temperature), (local.Material, local.Temperature), "Local material and temperature");
+        Equal(true, DebugHandler.InstantBuildMode, "Debug flag restored after an instant build");
+    }
+    finally { DebugHandler.InstantBuildMode = false; }
+}
+
+static (UnityEngine.GameObject Local, UnityEngine.GameObject Remote) PlaceOnce()
+{
+    const int cell = 5;
+    MP.UsePeer(1);
+    Grid.Objects[cell, 0] = null;
+    var packet = TryBuild(cell, createsBuilding: true);
+    Equal(true, packet.InstantBuild, "The outgoing placement describes a complete marker");
+    var local = Grid.Objects[cell, 0];
+    Grid.Objects[cell, 0] = null;
+    BuildPacketPatch.Prefix(packet);
+    return (local, Grid.Objects[cell, 0]);
+}
+
+// Model the two TryBuild paths and ONI Together's postfix as
+// observed in the installed assemblies. Unity object creation is represented
+// by a Grid entry so the test can observe local and remote placements.
+static BuildPacket TryBuild(int cell, bool createsBuilding)
+{
+    var tool = new BuildTool();
+    bool instantBuild = DebugHandler.InstantBuildMode;
+    BuildTool_HaulingPointPlacement_Patch.Prefix(tool, cell, tool.Def, out var previous);
+    try
+    {
+        Equal(instantBuild, DebugHandler.InstantBuildMode, "Debug flag during local placement");
+        if (createsBuilding)
+        {
+            var material = DebugHandler.InstantBuildMode ? "Unobtanium" : "Vacuum";
+            var temperature = DebugHandler.InstantBuildMode ? 500f : 293.15f;
+            tool.Def.Build(cell, Orientation.Default, null, [new Tag(material)], temperature, "DEFAULT_FACADE", false, 0);
+        }
+
+        bool send = BuildTool_HaulingPointPlacement_Patch.BeforeMultiplayerPostfix(tool, cell, out var savedFlag);
+        try { return send ? new BuildPacket(cell, DebugHandler.InstantBuildMode) : null; }
+        finally { BuildTool_HaulingPointPlacement_Patch.AfterMultiplayerPostfix(savedFlag); }
+    }
+    finally { BuildTool_HaulingPointPlacement_Patch.Finalizer(previous); }
+}
+
+static void StaleName()
+{
+    var other = new HaulingPoint(3, "Marker #1");
+    var renamed = new HaulingPoint(3, "New name");
+    MP.UsePeer(1, other, renamed);
+    PacketSenderAPI.Pending.Clear();
+
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 3, Key = "Old name", Capacity = 200, Sender = 2 });
+    HaulingPointNet.ApplyDespawn(new HaulingPointDespawnPacket { Cell = 3, Key = "Old name", Request = true, Sender = 2 });
+
+    Equal((100f, 0), (other.Capacity, other.Removal.Deletions), "Unrelated marker capacity and deletions");
+    Equal((100f, 0), (renamed.Capacity, renamed.Removal.Deletions), "Renamed marker capacity and deletions");
+    Equal(0, PacketSenderAPI.Pending.Count, "Replies for a stale marker name");
+}
+
+static void MatchStackedMarkers()
+{
+    var first = new HaulingPoint(3, "Same name");
+    var second = new HaulingPoint(3, "Same name");
+    var target = new HaulingPoint(3, "Unique name");
+    var unnamed = new HaulingPoint(3, null);
+    var differentCell = new HaulingPoint(7, "Unique name");
+    MP.UsePeer(2, first, second, target, unnamed, differentCell);
+
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 3, Key = "Unique name", Capacity = 200, Sender = 1 });
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 3, Key = null, Capacity = 0, Sender = 1 });
+    HaulingPointNet.ApplyDespawn(new HaulingPointDespawnPacket { Cell = 3, Key = "Same name", Sender = 1 });
+    HaulingPointNet.ApplyDespawn(new HaulingPointDespawnPacket { Cell = 3, Key = "Unique name", Sender = 1 });
+
+    Equal((100f, 0), (first.Capacity, first.Removal.Deletions), "First ambiguous marker");
+    Equal((100f, 0), (second.Capacity, second.Removal.Deletions), "Second ambiguous marker");
+    Equal((200f, 1), (target.Capacity, target.Removal.Deletions), "Unique target marker");
+    Equal((0f, 0), (unnamed.Capacity, unnamed.Removal.Deletions), "Unnamed marker");
+    Equal((100f, 0), (differentCell.Capacity, differentCell.Removal.Deletions), "Same name at another cell");
+}
+
+static void DespawnGhost()
+{
+    PacketSenderAPI.Pending.Clear();
+    MP.UsePeer(1, new HaulingPoint(7, "Marker"));
+    HaulingPointNet.ApplyDespawn(new HaulingPointDespawnPacket { Cell = 3, Key = "Marker", Request = true, Sender = 2 });
+    Equal(2, PacketSenderAPI.Pending.Count, "Despawn replies to both clients");
+    var ghost = new HaulingPoint(3, "Marker");
+
+    var (recipient, packet) = PacketSenderAPI.Pending.Dequeue();
+    MP.UsePeer(recipient, ghost);
+    packet.OnDispatched();
+    Equal(1, ghost.Removal.Deletions, "Deleted client ghost copy");
+}
+
+static void RenameStackedMarker()
+{
+    var hostNeighbor = new HaulingPoint(3, "Neighbor");
+    var hostTarget = new HaulingPoint(3, "Target");
+    var clientNeighbor = new HaulingPoint(3, "Neighbor");
+    var clientTarget = new HaulingPoint(3, "Target");
+    PacketSenderAPI.Pending.Clear();
+
+    MP.UsePeer(2, clientNeighbor, clientTarget);
+    HaulingPointNet.RequestRename(clientTarget, "Renamed");
+    Equal("Target", HaulingPointNet.NameOf(clientTarget), "Client name before host acknowledgement");
+
+    var (recipient, packet) = PacketSenderAPI.Pending.Dequeue();
+    MP.UsePeer(recipient, hostNeighbor, hostTarget);
+    packet.OnDispatched();
+    Equal("Renamed", HaulingPointNet.NameOf(hostTarget), "Host target name");
+
+    (recipient, packet) = PacketSenderAPI.Pending.Dequeue();
+    MP.UsePeer(recipient, clientNeighbor, clientTarget);
+    packet.OnDispatched();
+    Equal("Renamed", HaulingPointNet.NameOf(clientTarget), "Client target name");
+    Equal("Neighbor", HaulingPointNet.NameOf(hostNeighbor), "Host neighbor name");
+    Equal("Neighbor", HaulingPointNet.NameOf(clientNeighbor), "Client neighbor name");
+
+    PacketSenderAPI.Pending.Clear();
+    MP.UsePeer(1, hostNeighbor, hostTarget);
+    HaulingPointNet.RequestRename(hostTarget, "Neighbor");
+    Equal("Renamed", HaulingPointNet.NameOf(hostTarget), "Target name after collision");
+    Equal(0, PacketSenderAPI.Pending.Count, "Rebroadcasts for a rejected rename");
+}
+
+static void ConcurrentSettings()
+{
+    var peers = new SettingsPeers();
+    peers.Edit(1, 200, at: 10f);
+    peers.Edit(2, 300, at: 10f);
+    peers.Flush(1, at: 10.21f);
+    peers.Flush(2, at: 10.21f);
+    peers.Deliver();
+    Equal((300f, 300f, 300f), peers.Capacities, "Final peer settings");
+}
+
+static void ClientEditDuringDebounce()
+{
+    var peers = new SettingsPeers();
+    peers.Edit(1, 200, at: 10f);
+    peers.Edit(2, 300, at: 10.1f);
+    peers.Edit(2, 350, at: 10.15f);
+    peers.Flush(2, at: 10.31f);
+    Equal(0, PacketSenderAPI.Pending.Count, "Packets sent before debounce expired");
+    peers.Flush(1, at: 10.31f);
+    peers.Deliver();
+    Equal((200f, 200f, 200f), peers.Capacities, "Interim host broadcast");
+    peers.Flush(2, at: 10.36f);
+    Equal(1, PacketSenderAPI.Pending.Count, "Coalesced client proposals");
+    peers.Deliver();
+    Equal((350f, 350f, 350f), peers.Capacities, "Final peer settings");
+}
+
+static void HostEditDuringDebounce()
+{
+    var peers = new SettingsPeers();
+    peers.Edit(2, 300, at: 10f);
+    peers.Edit(1, 200, at: 10.1f);
+    peers.Flush(2, at: 10.21f);
+    peers.Deliver();
+    Equal((300f, 300f, 300f), peers.Capacities, "Interim client proposal accepted by host");
+    peers.Flush(1, at: 10.31f);
+    peers.Deliver();
+    Equal((200f, 200f, 200f), peers.Capacities, "Final peer settings");
+}
+
+static void Equal<T>(T expected, T actual, string field)
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new InvalidOperationException($"{field}: expected {expected}, got {actual}.");
+}
+
+sealed class BuildPacket(int cell, bool instantBuild)
+{
+    public string PrefabID = HaulingPointConfig.Id;
+    public int Cell = cell;
+    public Orientation Orientation = Orientation.Default;
+    public bool InstantBuild = instantBuild;
+}
+
+sealed class SettingsPeers
+{
+    private readonly HaulingPoint[] points = [new(4, "Marker"), new(4, "Marker"), new(4, "Marker")];
+    private readonly HaulingPointNet.PendingState[] pending = new HaulingPointNet.PendingState[3];
+
+    public SettingsPeers() => PacketSenderAPI.Pending.Clear();
+
+    public (float, float, float) Capacities => (points[0].Capacity, points[1].Capacity, points[2].Capacity);
+
+    public void Edit(int peer, float capacity, float at)
+    {
+        var point = points[peer - 1];
+        MP.UsePeer((ulong)peer, point);
+        UnityEngine.Time.unscaledTime = at;
+        point.Capacity = capacity;
+        pending[peer - 1].Capture(point);
+    }
+
+    public void Flush(int peer, float at)
+    {
+        var point = points[peer - 1];
+        MP.UsePeer((ulong)peer, point);
+        UnityEngine.Time.unscaledTime = at;
+        pending[peer - 1].Flush(point);
+    }
+
+    public void Deliver()
+    {
+        while (PacketSenderAPI.Pending.TryDequeue(out var delivery))
+        {
+            MP.UsePeer(delivery.Recipient, points[(int)delivery.Recipient - 1]);
+            delivery.Packet.OnDispatched();
+        }
+    }
+}

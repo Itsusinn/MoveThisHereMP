@@ -146,10 +146,16 @@ installed.
 - [ ] **Client A places one in a 3-player session → host and client B both see it.**
 - [ ] **Place a hauling point on a cell already occupied by a vanilla building → it
       appears on every peer (this is the case ONI Together's validation rejects).**
+- [ ] Drag a row of markers, including repeated drag events on the same cell
+      without rotating → all peers agree on the marker count and material.
 - [ ] Place one on a solid tile → rejected everywhere.
 - [ ] Client moves the capacity slider → host and client show the same value.
 - [ ] Client toggles auto-drop / auto-spill / auto-bottle → host matches.
 - [ ] Client clicks Remove → disappears on both, items drop once.
+- [ ] Rename one of two markers on the same cell, then change its capacity and
+      remove it → the other marker keeps its settings and remains on every peer.
+- [ ] Move the same marker's slider on host and client within 0.2 seconds → every
+      peer converges on the same value.
 - [ ] Host fills a marker with auto-drop on → disappears on both when full.
 - [ ] Save + reload on the host, client rejoins → settings survive.
 - [ ] Same as above with ONI Together **not** installed (single player) → no

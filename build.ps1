@@ -1,10 +1,9 @@
-# Builds MoveThisHere with the SDK vendored in _tools\dotnet.
-#
-# The SDK, NuGet/MBuild temp and CLI home all live under the project so the
-# build does not depend on whatever is on PATH or on a writable %TEMP%.
+# Build and optionally test MoveThisHere. Prefer the local SDK when available.
 param(
     [string]$ONIPath = "C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded",
-    [string]$Configuration = "Debug"
+    [string]$Configuration = "Debug",
+    [string]$GameManaged,
+    [switch]$Test
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,7 +21,29 @@ $env:DOTNET_NOLOGO = "1"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
 
 $dotnet = Join-Path $root "_tools\dotnet\dotnet.exe"
-$project = Join-Path $root "source\MoveThisHere\MoveThisHere.csproj"
+if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) {
+    $dotnet = (Get-Command dotnet -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+}
 
-& $dotnet build $project -c $Configuration "/p:ONIPath=$ONIPath"
+$project = Join-Path $root "source\MoveThisHere\MoveThisHere.csproj"
+$buildArgs = @("build", $project, "-c", $Configuration, "/p:ONIPath=$ONIPath")
+if ($GameManaged) {
+    $referenceDirectory = (Resolve-Path -LiteralPath $GameManaged).Path
+    $buildArgs += "/p:GameManaged=$referenceDirectory"
+}
+
+& $dotnet @buildArgs
+if ($LASTEXITCODE -ne 0 -or -not $Test) {
+    exit $LASTEXITCODE
+}
+
+$testProject = Join-Path $root "tests\MoveThisHere.Tests\MoveThisHere.Tests.csproj"
+$modFolder = Join-Path $root "dist\MoveThisHere"
+& $dotnet run --project $testProject -c $Configuration -- $modFolder
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
+$multiplayerTests = Join-Path $root "tests\MoveThisHere.Multiplayer.Tests\MoveThisHere.Multiplayer.Tests.csproj"
+& $dotnet run --project $multiplayerTests -c $Configuration
 exit $LASTEXITCODE

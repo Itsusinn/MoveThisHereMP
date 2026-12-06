@@ -23,7 +23,7 @@
 
     <!-- Point these at your install / mod dir, or pass them on the command line. -->
     <ONIPath Condition="'$(ONIPath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded</ONIPath>
-    <GameManaged>$(ONIPath)\OxygenNotIncluded_Data\Managed</GameManaged>
+    <GameManaged Condition="'$(GameManaged)' == ''">$(ONIPath)\OxygenNotIncluded_Data\Managed</GameManaged>
     <ModFolder Condition="'$(ModFolder)' == ''">$(MSBuildProjectDirectory)\..\..\dist\MoveThisHere</ModFolder>
   </PropertyGroup>
 
@@ -59,6 +59,11 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+
+  <Target Name="CheckBuildReferences" BeforeTargets="ResolveAssemblyReferences" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'%(Reference.HintPath)' != '' and !Exists('%(Reference.HintPath)')"
+           Text="Missing build reference: %(Reference.HintPath). Set ONIPath to the game install or GameManaged to the reference assembly directory." />
+  </Target>
 
   <ItemGroup>
     <None Include="anim\**\*" CopyToOutputDirectory="PreserveNewest" />
