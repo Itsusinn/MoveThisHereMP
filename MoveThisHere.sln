@@ -3,9 +3,7 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "source", "source", "{C469CA08-818B-498F-8384-E5D5842868B8}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MoveThisHere", "source\MoveThisHere\MoveThisHere.csproj", "{8E8DABF8-865C-4974-A30D-4198D317BE7D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MoveThisHere", "MoveThisHere\MoveThisHere.csproj", "{8E8DABF8-865C-4974-A30D-4198D317BE7D}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{98307445-6B5C-4EB7-B392-22962DD804BA}"
 EndProject
@@ -39,7 +37,6 @@ Global
 		{3248D3F4-BF4B-4DED-8DBB-F54DA31C0B59}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
-		{8E8DABF8-865C-4974-A30D-4198D317BE7D} = {C469CA08-818B-498F-8384-E5D5842868B8}
 		{EA0C264E-2925-46B7-9421-9BE30EEFA462} = {98307445-6B5C-4EB7-B392-22962DD804BA}
 		{3248D3F4-BF4B-4DED-8DBB-F54DA31C0B59} = {98307445-6B5C-4EB7-B392-22962DD804BA}
 	EndGlobalSection

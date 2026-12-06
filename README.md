@@ -67,11 +67,11 @@ dotnet build MoveThisHere.sln `
   /p:ONIPath="C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded"
 ```
 
-The build assembles a ready-to-use mod folder at `dist/MoveThisHere/` containing `MoveThisHere.dll`, `ONI_Together_API.dll`, `mod.yaml`, `mod_info.yaml`, `preview.png`, `anim/`, and `locales/`. Everything except the two DLLs is copied from `mods/MoveThisHere/`, the single source for the mod's non-code files. `ONI_Together_API.dll` is vendored in `source/MoveThisHere/lib/` so no external NuGet feed is required.
+The build assembles a ready-to-use mod folder at `dist/MoveThisHere/` containing `MoveThisHere.dll`, `ONI_Together_API.dll`, `mod.yaml`, `mod_info.yaml`, `preview.png`, `anim/`, and `locales/`. Everything except the two DLLs is copied from `MoveThisHere/ModAssets/`, the single source for the mod's non-code files. `ONI_Together_API.dll` is vendored in `MoveThisHere/lib/` so no external NuGet feed is required.
 
 Running with `-Test` builds the mod and executes both test suites:
 
-1. **`tests/MoveThisHere.Tests`** — validates the assembled `dist/MoveThisHere/` folder and packet wire compatibility against the packaged DLLs, and fails when `mods/MoveThisHere/desc_en.txt` or `desc_zh.txt` exceeds Steam's 8000-*byte* Workshop description limit (UTF-8 bytes, so each Chinese character costs three).
+1. **`tests/MoveThisHere.Tests`** — validates the assembled `dist/MoveThisHere/` folder and packet wire compatibility against the packaged DLLs, and fails when `workshop/desc_en.txt` or `desc_zh.txt` exceeds Steam's 8000-*byte* Workshop description limit (UTF-8 bytes, so each Chinese character costs three).
 2. **`tests/MoveThisHere.Multiplayer.Tests`** — runs the multiplayer handlers against simulated game state and message delivery.
 
 Placement, removal, and live sync across peers require in-game verification; see the [in-game test plan](#in-game-test-plan).
@@ -79,16 +79,16 @@ Placement, removal, and live sync across peers require in-game verification; see
 ## Layout
 
 ```
-MoveThisHere.sln                     solution: the mod plus both test programs
-source/MoveThisHere/                 mod source code only (C# 9.0, netstandard2.1)
-  Multiplayer/                       ONI Together integration (packets, Harmony patches, MP wrapper)
-  lib/ONI_Together_API.dll           vendored API assembly, shipped with the mod
-mods/MoveThisHere/                   all non-code mod files: mod.yaml, mod_info.yaml, preview.png, anim/, locales/,
-                                     plus desc_en.txt / desc_zh.txt (Workshop descriptions, not shipped)
-tests/MoveThisHere.Tests/            package and packet-compatibility checks against dist/
+MoveThisHere.sln                      solution: the mod plus both test programs
+MoveThisHere/                         the mod project (C# 9.0, netstandard2.1)
+  Multiplayer/                        ONI Together integration (packets, Harmony patches, MP wrapper)
+  lib/ONI_Together_API.dll            vendored API assembly, shipped with the mod
+  ModAssets/                          files shipped with the mod: mod.yaml, mod_info.yaml, preview.png, anim/, locales/
+tests/MoveThisHere.Tests/             package, packet-compatibility and Workshop-text checks
 tests/MoveThisHere.Multiplayer.Tests/ simulated multiplayer handler tests
-dist/MoveThisHere/                   build output ready for the game's Local mods folder (git-ignored)
-_tools/                              optional local SDK, reference assemblies, and caches (git-ignored)
+workshop/                             Steam Workshop descriptions (desc_en.txt, desc_zh.txt; not shipped)
+dist/MoveThisHere/                    build output; this folder is the mod (git-ignored)
+_tools/                               optional local SDK, reference assemblies, and caches (git-ignored)
 ```
 
 ## Multiplayer design

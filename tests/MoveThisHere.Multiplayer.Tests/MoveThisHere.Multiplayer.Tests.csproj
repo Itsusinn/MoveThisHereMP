@@ -5,9 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../source/MoveThisHere/Multiplayer/Build*Patch.cs" LinkBase="Production" />
-    <Compile Include="../../source/MoveThisHere/Multiplayer/HaulingPointNet.cs" LinkBase="Production" />
-    <Compile Include="../../source/MoveThisHere/Multiplayer/HaulingPointPackets.cs" LinkBase="Production" />
-    <Compile Include="../../source/MoveThisHere/Multiplayer/HaulingPointRenamePatch.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/Build*Patch.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointNet.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointPackets.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointRenamePatch.cs" LinkBase="Production" />
   </ItemGroup>
 </Project>

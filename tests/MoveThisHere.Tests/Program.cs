@@ -111,8 +111,8 @@ static void CheckWorkshopDescriptions(string folder)
 {
     const int descriptionLimit = 8000;
 
-    // The package is assembled into dist/MoveThisHere, so the descriptions sit two levels up.
-    var descriptionsFolder = new DirectoryInfo(Path.GetFullPath(Path.Combine(folder, "..", "..", "mods", "MoveThisHere")));
+    // The package is assembled into dist/MoveThisHere, so workshop/ sits two levels up.
+    var descriptionsFolder = new DirectoryInfo(Path.GetFullPath(Path.Combine(folder, "..", "..", "workshop")));
     FileInfo[] descriptions = descriptionsFolder.Exists
         ? descriptionsFolder.GetFiles("desc*.txt")
         : Array.Empty<FileInfo>();

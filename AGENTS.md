@@ -11,19 +11,19 @@ This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is nat
 ## Layout
 
 ```
-MoveThisHere.sln                     solution with the mod and both test programs
-source/MoveThisHere/                 mod source only (C#, netstandard2.1, LangVersion 9.0)
-  Multiplayer/                       ONI Together integration (packets, Harmony patches, MP wrapper)
-  lib/ONI_Together_API.dll           vendored API assembly, shipped with the mod
-mods/MoveThisHere/                   every non-code file: mod.yaml, mod_info.yaml, preview.png, anim/, locales/ (en.po, zh.po),
-                                     desc_en.txt / desc_zh.txt (Workshop text, not shipped)
-tests/MoveThisHere.Tests/            net8.0 console app: checks the packaged dist/ folder and packet compatibility
+MoveThisHere.sln                      solution with the mod and both test programs
+MoveThisHere/                         the mod project (C#, netstandard2.1, LangVersion 9.0)
+  Multiplayer/                        ONI Together integration (packets, Harmony patches, MP wrapper)
+  lib/ONI_Together_API.dll            vendored API assembly, shipped with the mod
+  ModAssets/                          every non-code file shipped with the mod: mod.yaml, mod_info.yaml, preview.png, anim/, locales/ (en.po, zh.po)
+tests/MoveThisHere.Tests/             net8.0 console app: checks the packaged dist/ folder, packet compatibility and the Workshop text budget
 tests/MoveThisHere.Multiplayer.Tests/ net8.0 console app: links production MP sources and runs them against a simulated game (GameFixture.cs)
-dist/MoveThisHere/                   build output, ready to copy into the game's mods folder (git-ignored)
-_tools/                              local .NET SDK, reference assemblies, caches, scratch tools (git-ignored)
+workshop/                             desc_en.txt / desc_zh.txt, Steam Workshop descriptions (not shipped)
+dist/MoveThisHere/                    build output: this folder is the mod, copy it into the game's mods folder (git-ignored)
+_tools/                               local .NET SDK, reference assemblies, caches, scratch tools (git-ignored)
 ```
 
-`mods/MoveThisHere/` is the single source of shipped assets: the csproj (`$(ModSource)`) copies yaml, preview, `anim/` and `locales/` from there into `dist/`. Never add asset or locale copies under `source/`.
+`MoveThisHere/ModAssets/` is the only place for shipped assets: the csproj (`$(ModSource)`) copies yaml, preview, `anim/` and `locales/` from there into `dist/MoveThisHere/`. This follows the common ONI mod template (also used by ONI Together). Never keep a second copy of an asset or locale anywhere else.
 
 Do not edit anything under `_tools/`, `dist/`, `obj/` or `bin/`; they are generated or local-only. `_tools/.cache/ci-*` folders are stale copies of the repo, not the source of truth.
 
@@ -50,14 +50,14 @@ After any change, run `build.cmd -Configuration Release -Test` and make sure it 
 - Single player must behave exactly like the original mod. Gate every multiplayer path on `MP.Present` / `MP.InSession` / `MP.IsHost` (see `Multiplayer/MP.cs`), and never let ONI Together being absent throw or spam the log.
 - Code that touches ONI Together types must survive API drift: resolve its internal types by name, wrap calls in try/catch, log a `[MoveThisHere/MP]` warning and fall back rather than crash.
 - Multiplayer integration is wired up in `MoveThisHere_Patch.OnAllModsLoaded` (packet auto-registration plus `BuildPacketPatch`, the BuildTool postfix and `HaulingPointRenamePatch`). New dynamic patches belong there, not in static `[HarmonyPatch]` attributes against ONI Together types.
-- Packets are duck-typed classes with `Serialize` / `Deserialize` / `OnDispatched`, registered via `PacketRegistryAPI.AutoRegisterAll`. Changing a packet's fields or order breaks compatibility with peers running another build; keep the packet compatibility test passing and bump `version` in `mods/MoveThisHere/mod_info.yaml` when the wire format changes.
+- Packets are duck-typed classes with `Serialize` / `Deserialize` / `OnDispatched`, registered via `PacketRegistryAPI.AutoRegisterAll`. Changing a packet's fields or order breaks compatibility with peers running another build; keep the packet compatibility test passing and bump `version` in `MoveThisHere/ModAssets/mod_info.yaml` when the wire format changes.
 - Removal and settings are host-authoritative. Only the host calls `Storage.DropAll` and runs the `Sim1000ms` self-destruct in a session; clients send requests and apply the host's broadcast. Set `MP.Applying` while applying network values so change handlers do not echo them back.
 - Hauling points on the same cell are addressed by cell + `UserNameable` name. Preserve that addressing and the duplicate-name rejection.
-- If you add or rename a file under `source/MoveThisHere/Multiplayer/` that the multiplayer tests should cover, update the linked `<Compile Include>` list in `tests/MoveThisHere.Multiplayer.Tests/MoveThisHere.Multiplayer.Tests.csproj`.
-- User-facing strings go in `STRINGS.cs`; add matching entries to `mods/MoveThisHere/locales/en.po` and `zh.po`.
+- If you add or rename a file under `MoveThisHere/Multiplayer/` that the multiplayer tests should cover, update the linked `<Compile Include>` list in `tests/MoveThisHere.Multiplayer.Tests/MoveThisHere.Multiplayer.Tests.csproj`.
+- User-facing strings go in `STRINGS.cs`; add matching entries to `MoveThisHere/ModAssets/locales/en.po` and `zh.po`.
 - Match the surrounding style: four-space indentation in most files, tabs in the `Multiplayer/` files that already use them; short XML doc comments explaining *why*.
 
 ## Docs
 
-Keep [README.md](README.md) (build, test, install, multiplayer design, sync coverage, limitations, test plan) in step with behaviour changes. `mods/MoveThisHere/desc_en.txt` and `desc_zh.txt` are the English and Chinese Steam Workshop descriptions (BBCode), split per language so each one fits the upload field on its own; paste them into the uploader as-is. They should only change when player-visible features change.
+Keep [README.md](README.md) (build, test, install, multiplayer design, sync coverage, limitations, test plan) in step with behaviour changes. `workshop/desc_en.txt` and `desc_zh.txt` are the English and Chinese Steam Workshop descriptions (BBCode), split per language so each one fits the upload field on its own; paste them into the uploader as-is. They should only change when player-visible features change.
 Steam caps a Workshop description at 8000 UTF-8 *bytes*, not characters (`k_cchPublishedDocumentDescriptionMax`), so the Chinese file costs three bytes per character; `build.cmd -Test` fails when either file outgrows that budget. Over the cap, the Workshop page only reports "there was an error saving your title and description", never a length message.

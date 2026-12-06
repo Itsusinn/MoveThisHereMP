@@ -25,7 +25,7 @@ if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) {
     $dotnet = (Get-Command dotnet -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
 }
 
-$project = Join-Path $root "source\MoveThisHere\MoveThisHere.csproj"
+$project = Join-Path $root "MoveThisHere\MoveThisHere.csproj"
 $buildArgs = @("build", $project, "-c", $Configuration, "/p:ONIPath=$ONIPath")
 if ($GameManaged) {
     $referenceDirectory = (Resolve-Path -LiteralPath $GameManaged).Path
