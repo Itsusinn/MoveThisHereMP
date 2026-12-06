@@ -1,71 +1,185 @@
 # MoveThisHere
 
-Temporary designations to move items to a specific place — a mod for
-[Oxygen Not Included](https://store.steampowered.com/app/457140/).
+Temporary designations to move exact amounts of solids, liquids, and gases to any spot on the map — a mod for [Oxygen Not Included](https://store.steampowered.com/app/457140/).
 
-This is a fork of [DoctorFeelGoodMD/MoveThisHere](https://github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods)
-with native multiplayer support for
-[ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126).
+This is a fork of DoctorFeelGoodMD's [Move This Here](https://github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods) with native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) via `ONI_Together_API` 0.8.1. Without ONI Together installed, it behaves identically to the original single-player mod.
+
+> **Note:** Do not enable this mod alongside the original *Move This Here*. Both add the same building and will conflict. This fork uses its own `staticID` (`MoveThisHereMP`) — disable the original mod before enabling this one.
+
+## Features
+
+The mod adds one temporary building, the **Hauling Point**, designed for fast, precise relocation rather than permanent storage:
+
+- **Free and instant:** Costs no materials, requires no research, builds immediately, can share a cell with other buildings, and can be placed in mid-air.
+- **Solids, liquids, and gases:** Uses a storage-style filter and Storing chores to collect selected materials. Stored items are one-way and are reclaimed by removing the marker.
+- **Instant drop on removal:** Clicking **Remove** (or using the deconstruct tool) deletes the marker immediately and drops its contents on that cell.
+- **Gram-level capacity:** Adjust maximum capacity down to 1 g (useful for liquid locks). Capacities below 0.1 kg may display as rounded values in ONI's UI, but duplicants still deliver the exact configured amount.
+- **User-menu toggles:**
+  - **Auto-Bottle** — allow duplicants to draw liquids from hand pumps.
+  - **Auto-Drop** — automatically remove the marker and drop its contents once full.
+  - **Auto-Spill** — release liquids and gases directly into the world on removal instead of dropping bottles or canisters.
+- **Localization:** Includes English (`en.po`) and Chinese (`zh.po`) translations.
 
 ## Multiplayer
 
-When ONI Together is installed, the mod keeps its state in sync between host and
-clients:
+When ONI Together is installed, host and clients stay in sync for:
 
-* placement (including cells already occupied by another building),
-* removal / auto self-destruct,
-* capacity slider and the three user-menu toggles.
+- placement (including cells already occupied by another building),
+- removal and Auto-Drop self-destruct,
+- capacity slider and all three user-menu toggles (**Auto-Bottle**, **Auto-Drop**, **Auto-Spill**),
+- stored contents, storage filter, and fill meter,
+- custom Hauling Point names.
 
-Both players must run the same ONI Together and MoveThisHere versions. Without
-ONI Together everything behaves exactly like the original single-player mod.
+All players must run the same versions of **ONI Together** and **MoveThisHere**. See [Multiplayer design](#multiplayer-design) for architecture details, sync coverage, known limitations, and the [in-game test plan](#in-game-test-plan).
 
-The implementation and its known limitations are documented in
-[MULTIPLAYER.md](MULTIPLAYER.md).
+## Install
+
+Copy `dist/MoveThisHere` into:
+
+```
+Documents\Klei\OxygenNotIncluded\mods\Local\
+```
+
+Then enable **Move This Here (Multiplayer)** in the in-game mod list (and disable the original *Move This Here* if installed). `ONI_Together_API.dll` is bundled inside `dist/MoveThisHere/`, so the mod loads cleanly even when ONI Together is not installed.
+
+## Build and test
+
+Requires the .NET 8 SDK (`global.json` pins `8.0.100` with `rollForward: latestFeature`). `build.cmd` wraps `build.ps1`, prefers `_tools\dotnet\dotnet.exe` when present (otherwise using `dotnet` from `PATH`), and defaults to the game's standard Windows Steam path (`C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded`).
+
+```powershell
+# Debug build -> dist/MoveThisHere/
+build.cmd
+
+# Release build + automated tests
+build.cmd -Configuration Release -Test
+
+# Specify a non-default Oxygen Not Included install directory
+build.cmd -ONIPath "D:\SteamLibrary\steamapps\common\OxygenNotIncluded"
+
+# Or point directly at a folder containing the game's Managed reference assemblies
+build.cmd -GameManaged "C:\path\to\Managed"
+```
+
+You can also invoke `dotnet build` directly:
+
+```powershell
+dotnet build source/MoveThisHere/MoveThisHere.csproj `
+  /p:ONIPath="C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded"
+```
+
+The build assembles a ready-to-use mod folder at `dist/MoveThisHere/` containing `MoveThisHere.dll`, `ONI_Together_API.dll`, `mod.yaml`, `mod_info.yaml`, `preview.png`, `anim/`, and `locales/`. `ONI_Together_API.dll` is vendored in `source/MoveThisHere/lib/` so no external NuGet feed is required.
+
+Running with `-Test` builds the mod and executes both test suites:
+
+1. **`tests/MoveThisHere.Tests`** — validates the assembled `dist/MoveThisHere/` folder and packet wire compatibility against the packaged DLLs.
+2. **`tests/MoveThisHere.Multiplayer.Tests`** — runs the multiplayer handlers against simulated game state and message delivery.
+
+Placement, removal, and live sync across peers require in-game verification; see the [in-game test plan](#in-game-test-plan).
 
 ## Layout
 
 ```
-source/MoveThisHere/   mod source (netstandard2.1, references ONI_Together_API)
-mods/MoveThisHere/     mod.yaml / mod_info.yaml / anim / locales
-dist/MoveThisHere/     build output, ready to copy into the game's mods folder
-_tools/                optional local SDK, reference assemblies and build cache (git-ignored)
+source/MoveThisHere/                 mod source (C# 9.0, netstandard2.1)
+  Multiplayer/                       ONI Together integration (packets, Harmony patches, MP wrapper)
+  lib/ONI_Together_API.dll           vendored API assembly, shipped with the mod
+mods/MoveThisHere/                   mod.yaml, mod_info.yaml, anim, locales (en.po, zh.po), preview.png, desc.txt
+tests/MoveThisHere.Tests/            package and packet-compatibility checks against dist/
+tests/MoveThisHere.Multiplayer.Tests/ simulated multiplayer handler tests
+dist/MoveThisHere/                   build output ready for the game's Local mods folder (git-ignored)
+_tools/                              optional local SDK, reference assemblies, and caches (git-ignored)
 ```
 
-## Build
+## Multiplayer design
 
-The build uses the .NET 8 SDK from `_tools\dotnet` when available, or `dotnet`
-from `PATH`. It defaults to the game's standard Windows Steam path.
+MoveThisHere integrates with [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) through `ONI_Together_API` (0.8.1). Every multiplayer code path is gated on `MP_Mod_Info.MultiplayerModPresent` / `SessionInfoAPI.InSession` (via `Multiplayer/MP.cs`), and the API degrades to a no-op when ONI Together is absent.
 
-```powershell
-build.cmd
+### Why MoveThisHere needed work
+
+ONI Together synchronises vanilla flows (build tool, deconstruct, side screens). MoveThisHere deliberately bypasses all three:
+
+| What the mod does | Vanilla flow it skips | Result in MP without sync |
+|---|---|---|
+| `BuildingDef.Instantiate` prefix calls `BuildingDef.Build` directly | `BuildTool` → construction job | Peers only received a half-built ghost or nothing |
+| `DeconstructableHaulingPoint.OnDeconstruct` calls `DeleteObject()` | Deconstruct pipeline → `DeconstructCompletePacket` | Building stayed alive on other peers |
+| Custom `ISingleSliderControl` + three user-menu toggles | Generic side-screen sync does not cover them | Settings drifted across peers |
+
+### How sync works
+
+#### 1. Placement
+
+`Multiplayer/BuildToolPatch.cs` records the object on the target cell's `MovePlacer` layer before `TryBuild`. The ONI Together postfix sends a `BuildPacket` for a hauling point only when a new marker appears on that layer, filtering rejected placements and repeated drag events while still allowing a new marker to share a cell with an existing one.
+
+The patch sets `DebugHandler.InstantBuildMode` during the ONI Together postfix and restores it on exit, leaving the local tool on its normal placement path. `Multiplayer/BuildMaterialPatch.cs` also applies the mod's Vacuum material and temperature when debug or sandbox instant build bypasses `Instantiate`.
+
+Client-originated placements reach every peer without extra relay code: `BuildPacket` is not `IBulkablePacket`, so `SendToAllOtherPeers` wraps it in `HostBroadcastPacket`, which the host dispatches locally and rebroadcasts to every client except the sender.
+
+**Placement on an occupied cell:** ONI Together's `BuildPacket.OnDispatched` validates the target cell (`IsValidBuildLocation` / `IsValidPlaceLocation`) before building, which would reject a hauling point sharing a cell with a vanilla building. `Multiplayer/BuildPacketPatch.cs` intercepts that packet for `HaulingPoint` only, builds the marker with the same `BuildingDef.Build(...)` call used by the mod's `Instantiate` patch, and skips ONI Together's validated path. Solid tiles are still rejected, matching the mod's own placement rule.
+
+Both the outgoing postfix and incoming `BuildPacket.OnDispatched` patches are installed in `OnAllModsLoaded` against ONI Together types resolved by name. If an integration point is unavailable, the mod logs a warning and falls back to ONI Together's default handling.
+
+#### 2. Removal
+
+Because `DeleteObject()` is invisible to ONI Together, removal is host-authoritative:
+
+```text
+client clicks Remove ──► HaulingPointDespawnPacket(Request=true) ──► host
+host: DropAll + DeleteObject + BroadcastDespawn ──► all clients: DeleteObject (no drop)
 ```
 
-or, with an explicit game path:
+- Only the host calls `Storage.DropAll`, so dropped items spawn once.
+- `Sim1000ms` self-destruct (Auto-Drop) only runs on the host while in a session.
+- A removal request for a cell with no hauling points on the host triggers a despawn broadcast to clean up the matching client copy.
 
-```powershell
-build.cmd -ONIPath "D:\SteamLibrary\steamapps\common\OxygenNotIncluded"
-```
+#### 3. Settings
 
-The build assembles a ready-to-use folder in `dist/MoveThisHere/`
-(dll + `ONI_Together_API.dll` + anim + locales + yaml).
+`HaulingPointStatePacket` carries `userMaxCapacity`, `willSelfDestruct`, `willSpill`, and `allowManualPumpingStationFetching`:
 
-## Test
+- Clients send proposals to the host; the host applies each edit in processing order and broadcasts the result to all clients, including the author.
+- A 0.2 s debounce coalesces slider drags and captures the edited settings immediately so a host update arriving during that window cannot overwrite the pending edit.
+- Applying an incoming packet sets `MP.Applying` to suppress local change notifications from echoing back.
 
-```powershell
-build.cmd -Configuration Release -Test
-```
+#### 4. Names
 
-This builds the mod, checks the package contents and packet compatibility using
-the packaged DLLs, then exercises the multiplayer handlers against simulated
-game state and message delivery.
-Pass `-ONIPath` for a non-default game installation. For placement, removal,
-and live multiplayer sync, use the
-[in-game test plan](MULTIPLAYER.md#test-plan-host--clients-two-or-three-machines).
+Peers assign default numbered names locally. Player renames go through the host via `HaulingPointRenamePacket`, addressed by cell and previous name. ONI Together's generic rename packet uses a network ID shared by hauling points on the same cell, so MoveThisHere handles hauling-point renames itself and rejects duplicate names on that cell.
 
-## Install
+#### 5. Packet registration
 
-Copy `dist/MoveThisHere` into
-`Documents\Klei\OxygenNotIncluded\mods\Local\` and enable it in the mod list.
+`MoveThisHere_Patch.OnAllModsLoaded` calls `PacketRegistryAPI.AutoRegisterAll` for this assembly. Packets are plain duck-typed classes with `Serialize` / `Deserialize` / `OnDispatched`; ONI Together wraps them in `ModApiPacket<T>` (its registry cannot rely on interface identity across assemblies).
+
+### Sync coverage
+
+| Feature | Synced by |
+|---|---|
+| Building placement | ONI Together `BuildPacket` after a confirmed placement |
+| Building removal / Auto-Drop | `HaulingPointDespawnPacket` (this mod) |
+| Capacity slider | `HaulingPointStatePacket` (this mod) |
+| Auto-Bottle / Auto-Drop / Auto-Spill toggles | `HaulingPointStatePacket` (this mod) |
+| Stored contents, filter, meter | ONI Together generic storage/building sync |
+| Rename (`UserNameable`) | Host-confirmed `HaulingPointRenamePacket`, addressed by cell and previous name |
+
+### Known limitations
+
+1. **Dropped items on remote peers** depend on ONI Together's spawn sync. If dropped items do not appear for a client, run a manual hard sync.
+2. **Stacked hauling points on one cell** are addressed by cell + `UserNameable` name for settings and removal, so operations require a unique matching name on the receiving peer. If a rename is still syncing, retry once names agree on all peers. If an older save contains duplicate names on one cell, give those markers distinct names in single player before hosting.
+3. **Matching mod versions required:** All peers must run the same versions of ONI Together and MoveThisHere, per ONI Together's protocol and mod validation.
+
+### In-game test plan
+
+Run with a host and one or two clients (two or three machines):
+
+- [ ] Host places a hauling point → every client sees a finished marker, not a ghost.
+- [ ] **Client A places one in a 3-player session → host and client B both see it.**
+- [ ] **Place a hauling point on a cell already occupied by a vanilla building → it appears on every peer (the case ONI Together's validation rejects).**
+- [ ] Drag a row of markers, including repeated drag events on the same cell without rotating → all peers agree on the marker count and material.
+- [ ] Place one on a solid tile → rejected everywhere.
+- [ ] Client moves the capacity slider → host and client show the same value.
+- [ ] Client toggles Auto-Drop / Auto-Spill / Auto-Bottle → host matches.
+- [ ] Client clicks Remove → disappears on both, items drop once.
+- [ ] Rename one of two markers on the same cell, then change its capacity and remove it → the other marker keeps its settings and remains on every peer.
+- [ ] Move the same marker's slider on host and client within 0.2 seconds → every peer converges on the same value.
+- [ ] Host fills a marker with Auto-Drop on → disappears on both when full.
+- [ ] Save + reload on the host, client rejoins → settings survive.
+- [ ] Repeat with ONI Together **not** installed (single player) → no behaviour change, no log spam.
 
 ## License
 

@@ -6,7 +6,7 @@ Guidance for AI coding agents working in this repository.
 
 MoveThisHere is an [Oxygen Not Included](https://store.steampowered.com/app/457140/) mod that adds one building, the Hauling Point: a free, instant marker that duplicants fill with selected materials (solids, liquids, gases), which is then removed to drop the contents on that spot.
 
-This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) through `ONI_Together_API` 0.8.1. Read [MULTIPLAYER.md](MULTIPLAYER.md) before touching anything under `Multiplayer/`; it explains the design, sync coverage, known limitations and the in-game test plan.
+This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) through `ONI_Together_API` 0.8.1. Read the multiplayer sections of [README.md](README.md) before touching anything under `Multiplayer/`; they explain the design, sync coverage, known limitations and the in-game test plan.
 
 ## Layout
 
@@ -38,7 +38,7 @@ build.cmd -GameManaged <dir>                # use a folder of reference assembli
 
 `MoveThisHere.Tests` references the built DLLs in `dist/`, so always build the mod first (the `-Test` switch does this). The test projects are plain console apps that return a non-zero exit code on failure, not xUnit/NUnit.
 
-After any change, run `build.cmd -Configuration Release -Test` and make sure it exits 0. Placement, removal and live sync can only be fully verified in game; if a change affects them, say which items of the MULTIPLAYER.md test plan need manual checking.
+After any change, run `build.cmd -Configuration Release -Test` and make sure it exits 0. Placement, removal and live sync can only be fully verified in game; if a change affects them, say which items of the in-game test plan in README.md need manual checking.
 
 ## Code rules
 
@@ -55,4 +55,4 @@ After any change, run `build.cmd -Configuration Release -Test` and make sure it 
 
 ## Docs
 
-Keep [README.md](README.md) (build, test, install) and [MULTIPLAYER.md](MULTIPLAYER.md) (design, sync coverage, limitations, test plan) in step with behaviour changes. `mods/MoveThisHere/desc.txt` is the bilingual Steam Workshop description (BBCode); paste it into the uploader as-is. It should only change when player-visible features change.
+Keep [README.md](README.md) (build, test, install, multiplayer design, sync coverage, limitations, test plan) in step with behaviour changes. `mods/MoveThisHere/desc.txt` is the bilingual Steam Workshop description (BBCode); paste it into the uploader as-is. It should only change when player-visible features change.
