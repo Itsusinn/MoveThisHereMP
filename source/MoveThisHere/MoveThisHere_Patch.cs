@@ -158,6 +158,12 @@ namespace MoveThisHere
         public static void AddPlan(HashedString category, string subcategory, string idBuilding, string addAfter = null)
         {
             Debug.Log("Adding " + idBuilding + " to category " + category);
+
+            // Newer game builds only show a building in the plan screen when it is
+            // also listed in the subcategory table; PLANORDER alone is not enough.
+            var sorting = TUNING.BUILDINGS.PLANSUBCATEGORYSORTING;
+            if (sorting != null && !sorting.ContainsKey(idBuilding))
+                sorting.Add(idBuilding, subcategory);
             foreach (PlanScreen.PlanInfo menu in TUNING.BUILDINGS.PLANORDER)
             {
                 if (menu.category == category)
