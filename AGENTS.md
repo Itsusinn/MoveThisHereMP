@@ -55,4 +55,4 @@ After any change, run `build.cmd -Configuration Release -Test` and make sure it 
 
 ## Docs
 
-Keep [README.md](README.md) (build, test, install) and [MULTIPLAYER.md](MULTIPLAYER.md) (design, sync coverage, limitations, test plan) in step with behaviour changes. `mods/MoveThisHere/readme.md` is the Steam Workshop description (BBCode list markup) and should only change when player-visible features change.
+Keep [README.md](README.md) (build, test, install) and [MULTIPLAYER.md](MULTIPLAYER.md) (design, sync coverage, limitations, test plan) in step with behaviour changes. `mods/MoveThisHere/desc.txt` is the bilingual Steam Workshop description (BBCode); paste it into the uploader as-is. It should only change when player-visible features change.
