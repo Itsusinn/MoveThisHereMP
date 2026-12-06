@@ -60,14 +60,14 @@ build.cmd -ONIPath "D:\SteamLibrary\steamapps\common\OxygenNotIncluded"
 build.cmd -GameManaged "C:\path\to\Managed"
 ```
 
-You can also invoke `dotnet build` directly:
+You can also invoke `dotnet build` directly, or open `MoveThisHere.sln` (mod plus both test programs) in Visual Studio or Rider:
 
 ```powershell
-dotnet build source/MoveThisHere/MoveThisHere.csproj `
+dotnet build MoveThisHere.sln `
   /p:ONIPath="C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded"
 ```
 
-The build assembles a ready-to-use mod folder at `dist/MoveThisHere/` containing `MoveThisHere.dll`, `ONI_Together_API.dll`, `mod.yaml`, `mod_info.yaml`, `preview.png`, `anim/`, and `locales/`. `ONI_Together_API.dll` is vendored in `source/MoveThisHere/lib/` so no external NuGet feed is required.
+The build assembles a ready-to-use mod folder at `dist/MoveThisHere/` containing `MoveThisHere.dll`, `ONI_Together_API.dll`, `mod.yaml`, `mod_info.yaml`, `preview.png`, `anim/`, and `locales/`. Everything except the two DLLs is copied from `mods/MoveThisHere/`, the single source for the mod's non-code files. `ONI_Together_API.dll` is vendored in `source/MoveThisHere/lib/` so no external NuGet feed is required.
 
 Running with `-Test` builds the mod and executes both test suites:
 
@@ -79,10 +79,12 @@ Placement, removal, and live sync across peers require in-game verification; see
 ## Layout
 
 ```
-source/MoveThisHere/                 mod source (C# 9.0, netstandard2.1)
+MoveThisHere.sln                     solution: the mod plus both test programs
+source/MoveThisHere/                 mod source code only (C# 9.0, netstandard2.1)
   Multiplayer/                       ONI Together integration (packets, Harmony patches, MP wrapper)
   lib/ONI_Together_API.dll           vendored API assembly, shipped with the mod
-mods/MoveThisHere/                   mod.yaml, mod_info.yaml, anim, locales (en.po, zh.po), preview.png, desc_en.txt, desc_zh.txt
+mods/MoveThisHere/                   all non-code mod files: mod.yaml, mod_info.yaml, preview.png, anim/, locales/,
+                                     plus desc_en.txt / desc_zh.txt (Workshop descriptions, not shipped)
 tests/MoveThisHere.Tests/            package and packet-compatibility checks against dist/
 tests/MoveThisHere.Multiplayer.Tests/ simulated multiplayer handler tests
 dist/MoveThisHere/                   build output ready for the game's Local mods folder (git-ignored)

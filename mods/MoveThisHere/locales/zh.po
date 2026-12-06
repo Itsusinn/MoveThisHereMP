@@ -111,3 +111,18 @@ msgstr "一个用于临时指定物品搬运到的特定位置。"
 msgctxt "MoveThisHere.STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.NAME"
 msgid "<link=\"HAULINGPOINT\">Hauling Point</link>"
 msgstr "<link=\"HAULINGPOINT\">搬运点</link>"
+
+#. MoveThisHere.STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.SLIDER_TITLE
+msgctxt "MoveThisHere.STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.SLIDER_TITLE"
+msgid "Maximum Capacity"
+msgstr "最大容量"
+
+#. MoveThisHere.STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.SLIDER_TOOLTIP
+msgctxt "MoveThisHere.STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.SLIDER_TOOLTIP"
+msgid "Maximum mass to bring to this Hauling Point"
+msgstr "搬运到此搬运点的最大质量"
+
+#. MoveThisHere.STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.NO_RESOURCES_REQUIRED
+msgctxt "MoveThisHere.STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.NO_RESOURCES_REQUIRED"
+msgid "No resources required"
+msgstr "无需资源"

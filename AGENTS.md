@@ -11,15 +11,19 @@ This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is nat
 ## Layout
 
 ```
-source/MoveThisHere/                 mod source (C#, netstandard2.1, LangVersion 9.0)
+MoveThisHere.sln                     solution with the mod and both test programs
+source/MoveThisHere/                 mod source only (C#, netstandard2.1, LangVersion 9.0)
   Multiplayer/                       ONI Together integration (packets, Harmony patches, MP wrapper)
   lib/ONI_Together_API.dll           vendored API assembly, shipped with the mod
-mods/MoveThisHere/                   mod.yaml, mod_info.yaml, anim, locales (en.po, zh.po), preview.png
+mods/MoveThisHere/                   every non-code file: mod.yaml, mod_info.yaml, preview.png, anim/, locales/ (en.po, zh.po),
+                                     desc_en.txt / desc_zh.txt (Workshop text, not shipped)
 tests/MoveThisHere.Tests/            net8.0 console app: checks the packaged dist/ folder and packet compatibility
 tests/MoveThisHere.Multiplayer.Tests/ net8.0 console app: links production MP sources and runs them against a simulated game (GameFixture.cs)
 dist/MoveThisHere/                   build output, ready to copy into the game's mods folder (git-ignored)
 _tools/                              local .NET SDK, reference assemblies, caches, scratch tools (git-ignored)
 ```
+
+`mods/MoveThisHere/` is the single source of shipped assets: the csproj (`$(ModSource)`) copies yaml, preview, `anim/` and `locales/` from there into `dist/`. Never add asset or locale copies under `source/`.
 
 Do not edit anything under `_tools/`, `dist/`, `obj/` or `bin/`; they are generated or local-only. `_tools/.cache/ci-*` folders are stale copies of the repo, not the source of truth.
 
@@ -36,7 +40,7 @@ build.cmd -GameManaged <dir>                # use a folder of reference assembli
 
 `build.cmd` wraps `build.ps1`, which prefers `_tools\dotnet\dotnet.exe` and falls back to `dotnet` on PATH (`global.json` pins SDK 8.0.100, rollForward latestFeature). The mod references game assemblies (`Assembly-CSharp`, `0Harmony`, Unity, Newtonsoft.Json) from `$(ONIPath)\OxygenNotIncluded_Data\Managed`; the build fails early with "Missing build reference" if they are not found, so pass `-ONIPath` or `-GameManaged`.
 
-`MoveThisHere.Tests` references the built DLLs in `dist/`, so always build the mod first (the `-Test` switch does this). The test projects are plain console apps that return a non-zero exit code on failure, not xUnit/NUnit.
+`MoveThisHere.Tests` references the built DLLs in `dist/`, so always build the mod first (the `-Test` switch does this; `MoveThisHere.sln` also declares that build order, so `dotnet build MoveThisHere.sln /p:ONIPath=...` works from a clean clone). The test projects are plain console apps that return a non-zero exit code on failure, not xUnit/NUnit.
 
 After any change, run `build.cmd -Configuration Release -Test` and make sure it exits 0. Placement, removal and live sync can only be fully verified in game; if a change affects them, say which items of the in-game test plan in README.md need manual checking.
 

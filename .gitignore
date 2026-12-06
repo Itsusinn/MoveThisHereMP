@@ -1,22 +1,13 @@
-Source/.vs/
-Source/lib/Assembly-CSharp-firstpass.dll
-Source/lib/Assembly-CSharp.dll
-Source/lib/Assembly-UnityScript-firstpass.dll
-Source/lib/Unity*.dll
-Mods/UnityEngine.*.dll
-*.FileListAbsolute.txt
-*.CopyComplete
-*.cache
-*.pdb
-!TemplateMod.zip
-Source/**/obj
-Source/**/bin
-*.user
-.vs/
-
+# build output
+bin/
+obj/
 dist/
-tests/**/bin/
-tests/**/obj/
 
-# local toolchain (SDK, reference sources, scratch tools)
+# IDE and user files
+.vs/
+.vscode/
+.idea/
+*.user
+
+# local toolchain (SDK, reference assemblies, caches, scratch tools)
 _tools/

@@ -24,6 +24,8 @@
     <!-- Point these at your install / mod dir, or pass them on the command line. -->
     <ONIPath Condition="'$(ONIPath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded</ONIPath>
     <GameManaged Condition="'$(GameManaged)' == ''">$(ONIPath)\OxygenNotIncluded_Data\Managed</GameManaged>
+    <!-- Single source of every non-code file shipped with the mod (yaml, preview, anim, locales). -->
+    <ModSource>$(MSBuildProjectDirectory)\..\..\mods\MoveThisHere</ModSource>
     <ModFolder Condition="'$(ModFolder)' == ''">$(MSBuildProjectDirectory)\..\..\dist\MoveThisHere</ModFolder>
   </PropertyGroup>
 
@@ -65,9 +67,9 @@
            Text="Missing build reference: %(Reference.HintPath). Set ONIPath to the game install or GameManaged to the reference assembly directory." />
   </Target>
 
+  <!-- Show the shipped assets in the IDE without copying them into bin/. -->
   <ItemGroup>
-    <None Include="anim\**\*" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="locales\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(ModSource)\**\*" LinkBase="mod" />
   </ItemGroup>
 
   <!-- Lay out a ready-to-drop-in mod folder: dll + API dll + assets + yaml. -->
@@ -76,15 +78,15 @@
       <ModPayload Include="$(TargetDir)$(AssemblyName).dll" />
       <ModPayload Include="$(TargetDir)$(AssemblyName).pdb" Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" />
       <ModPayload Include="$(MSBuildProjectDirectory)\lib\ONI_Together_API.dll" />
-      <ModPayload Include="$(MSBuildProjectDirectory)\..\..\mods\MoveThisHere\mod.yaml" />
-      <ModPayload Include="$(MSBuildProjectDirectory)\..\..\mods\MoveThisHere\mod_info.yaml" />
-      <ModPayload Include="$(MSBuildProjectDirectory)\..\..\mods\MoveThisHere\preview.png" Condition="Exists('$(MSBuildProjectDirectory)\..\..\mods\MoveThisHere\preview.png')" />
+      <ModPayload Include="$(ModSource)\mod.yaml" />
+      <ModPayload Include="$(ModSource)\mod_info.yaml" />
+      <ModPayload Include="$(ModSource)\preview.png" Condition="Exists('$(ModSource)\preview.png')" />
     </ItemGroup>
     <MakeDir Directories="$(ModFolder)" />
     <Copy SourceFiles="@(ModPayload)" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
     <ItemGroup>
-      <AnimPayload Include="$(MSBuildProjectDirectory)\anim\**\*" />
-      <LocalePayload Include="$(MSBuildProjectDirectory)\locales\**\*" />
+      <AnimPayload Include="$(ModSource)\anim\**\*" />
+      <LocalePayload Include="$(ModSource)\locales\**\*" />
     </ItemGroup>
     <Copy SourceFiles="@(AnimPayload)" DestinationFiles="@(AnimPayload->'$(ModFolder)\anim\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(LocalePayload)" DestinationFiles="@(LocalePayload->'$(ModFolder)\locales\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
