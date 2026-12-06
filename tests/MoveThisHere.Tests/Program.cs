@@ -1,8 +1,10 @@
 using MoveThisHere.Multiplayer;
 using ONI_Together.Networking.Packets.Architecture;
+using System.Text;
 
 var modFolder = args.Single();
 Run("Mod package", () => CheckPackage(modFolder));
+Run("Workshop descriptions", () => CheckWorkshopDescriptions(modFolder));
 
 // Fixed payloads check compatibility even if the writer and reader change together.
 Run("State packet with a Unicode name", () => CheckPacket(
@@ -98,5 +100,35 @@ static void CheckPackage(string folder)
         string relativePath = Path.GetRelativePath(folder, dll);
         if (relativePath is not ("MoveThisHere.dll" or "ONI_Together_API.dll"))
             throw new InvalidOperationException($"Unexpected DLL in the mod package: {relativePath}.");
+    }
+}
+
+// Steam measures a Workshop description in UTF-8 bytes, not characters
+// (k_cchPublishedDocumentDescriptionMax = 8000), so the Chinese text hits the cap three
+// times as fast as the Latin text. Over the cap the Workshop page only says "there was an
+// error saving your title and description", so each pasted file is checked here instead.
+static void CheckWorkshopDescriptions(string folder)
+{
+    const int descriptionLimit = 8000;
+
+    // The package is assembled into dist/MoveThisHere, so the descriptions sit two levels up.
+    var descriptionsFolder = new DirectoryInfo(Path.GetFullPath(Path.Combine(folder, "..", "..", "mods", "MoveThisHere")));
+    FileInfo[] descriptions = descriptionsFolder.Exists
+        ? descriptionsFolder.GetFiles("desc*.txt")
+        : Array.Empty<FileInfo>();
+    if (descriptions.Length == 0)
+    {
+        Console.WriteLine($"SKIP no desc*.txt in {descriptionsFolder.FullName}, install the package next to the repository to check it");
+        return;
+    }
+
+    foreach (FileInfo description in descriptions)
+    {
+        string text = File.ReadAllText(description.FullName);
+        int bytes = Encoding.UTF8.GetByteCount(text);
+        if (bytes > descriptionLimit)
+            throw new InvalidOperationException(
+                $"{description.Name} is {bytes} bytes; Steam rejects a Workshop description over {descriptionLimit}. Trim at least {bytes - descriptionLimit} bytes.");
+        Console.WriteLine($"  {description.Name}: {bytes}/{descriptionLimit} bytes, {descriptionLimit - bytes} spare");
     }
 }

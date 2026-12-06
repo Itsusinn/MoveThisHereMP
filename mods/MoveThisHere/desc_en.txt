@@ -1,0 +1,60 @@
+[h1]Move This Here (Multiplayer)[/h1]
+
+A quality-of-life relocation mod that lets you move exact amounts of solids, liquids, and gases to any spot on the map—now with native [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126]ONI Together[/url] multiplayer support.
+
+Forked from DoctorFeelGoodMD's [b]Move This Here[/b]. Without ONI Together installed, it behaves exactly like the original single-player mod.
+
+[b]Important: Do not enable this together with the original Move This Here.[/b] Both add the same building and will conflict.
+
+[h2]The Hauling Point[/h2]
+This mod adds a single temporary building—the [b]Hauling Point[/b]—designed for fast, precise relocation rather than permanent storage:
+[list]
+[*][b]Free & Instant:[/b] Costs no materials, requires no research, builds instantly, can share a cell with other buildings, and can even be placed in mid-air.
+[*][b]Solids, Liquids & Gases:[/b] Works like a storage bin filter, except it also accepts liquids and gases. Duplicants deliver selected materials via Storing chores.
+[*][b]Instant Drop on Removal:[/b] Click [b]Remove[/b] (or drag the deconstruct tool) to instantly remove the marker and drop all collected resources right on the spot.
+[*][b]Gram-Level Capacity:[/b] Adjust maximum capacity down to a single gram—ideal for liquid locks.
+[*][b]Auto-Bottle:[/b] Allows Duplicants to take liquids from hand pumps.
+[*][b]Auto-Drop:[/b] Automatically removes the Hauling Point and drops its contents once full, for hands-off relocation.
+[*][b]Auto-Spill:[/b] Spills liquids and gases directly into the world upon removal instead of dropping bottles or canisters.
+[*][b]One-Way Relocation:[/b] Stored materials cannot be taken back out; remove the Hauling Point to reclaim them. It is meant for moving items, not replacing storage bins.
+[/list]
+
+[h2]Example Uses[/h2]
+[list]
+[*]Moving exact amounts of liquid for liquid locks, without bottle emptiers or mopping.
+[*]Releasing gas canisters where they are needed, such as in a Drecko farm or chlorine in a slime area.
+[*]Sweeping materials to a nearby temporary spot instead of hauling them to distant storage.
+[*]Relocating ice from cold biomes to areas that need cooling.
+[*]Delivering feed to ranches in batches.
+[*]Dropping materials into pits or magma for melting or disposal.
+[/list]
+
+[h2]Multiplayer (ONI Together)[/h2]
+When ONI Together is installed, all players must run the same versions of [b]ONI Together[/b] and [b]this mod[/b].
+
+[b]What stays in sync:[/b]
+[list]
+[*][b]Placement:[/b] Including cells already occupied by another building.
+[*][b]Removal & Auto-Drop:[/b] Items are dropped only once, by the host.
+[*][b]Settings:[/b] The capacity slider and all three toggles ([b]Auto-Bottle[/b], [b]Auto-Drop[/b], [b]Auto-Spill[/b]).
+[*][b]Renaming:[/b] Custom Hauling Point names sync across all players.
+[/list]
+
+[b]Known limitations:[/b]
+[list]
+[*][b]Dropped items visibility:[/b] Items dropped on removal rely on ONI Together's spawn sync. If a client does not see them, run a manual [b]hard sync[/b].
+[*][b]Multiple Hauling Points on one cell:[/b] Stacked markers on the same cell are identified by name. Give them distinct names, and if a rename is still syncing, wait a moment before changing their settings.
+[/list]
+
+[h2]Notes[/h2]
+[list]
+[*][b]Small capacities (< 0.1 kg):[/b] The UI may display a rounded value such as 0 kg, but Duplicants will still deliver the exact amount you typed. This is a limitation of ONI's UI.
+[*][b]Switching from the original mod:[/b] This mod has its own separate mod ID. Disable the original Move This Here and enable this one in your mod list.
+[/list]
+
+[h2]Credits & Feedback[/h2]
+[list]
+[*]Original mod by [b]DoctorFeelGoodMD[/b] (MIT License): [url=https://github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods]github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods[/url]
+[*]Multiplayer fork source code: [url=https://github.com/Itsusinn/MoveThisHereMP]github.com/Itsusinn/MoveThisHereMP[/url]
+[/list]
+Bug reports and suggestions are welcome on GitHub or in the comments below.

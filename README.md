@@ -71,7 +71,7 @@ The build assembles a ready-to-use mod folder at `dist/MoveThisHere/` containing
 
 Running with `-Test` builds the mod and executes both test suites:
 
-1. **`tests/MoveThisHere.Tests`** — validates the assembled `dist/MoveThisHere/` folder and packet wire compatibility against the packaged DLLs.
+1. **`tests/MoveThisHere.Tests`** — validates the assembled `dist/MoveThisHere/` folder and packet wire compatibility against the packaged DLLs, and fails when `mods/MoveThisHere/desc_en.txt` or `desc_zh.txt` exceeds Steam's 8000-*byte* Workshop description limit (UTF-8 bytes, so each Chinese character costs three).
 2. **`tests/MoveThisHere.Multiplayer.Tests`** — runs the multiplayer handlers against simulated game state and message delivery.
 
 Placement, removal, and live sync across peers require in-game verification; see the [in-game test plan](#in-game-test-plan).
@@ -82,7 +82,7 @@ Placement, removal, and live sync across peers require in-game verification; see
 source/MoveThisHere/                 mod source (C# 9.0, netstandard2.1)
   Multiplayer/                       ONI Together integration (packets, Harmony patches, MP wrapper)
   lib/ONI_Together_API.dll           vendored API assembly, shipped with the mod
-mods/MoveThisHere/                   mod.yaml, mod_info.yaml, anim, locales (en.po, zh.po), preview.png, desc.txt
+mods/MoveThisHere/                   mod.yaml, mod_info.yaml, anim, locales (en.po, zh.po), preview.png, desc_en.txt, desc_zh.txt
 tests/MoveThisHere.Tests/            package and packet-compatibility checks against dist/
 tests/MoveThisHere.Multiplayer.Tests/ simulated multiplayer handler tests
 dist/MoveThisHere/                   build output ready for the game's Local mods folder (git-ignored)

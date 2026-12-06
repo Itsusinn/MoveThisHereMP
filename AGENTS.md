@@ -55,4 +55,5 @@ After any change, run `build.cmd -Configuration Release -Test` and make sure it 
 
 ## Docs
 
-Keep [README.md](README.md) (build, test, install, multiplayer design, sync coverage, limitations, test plan) in step with behaviour changes. `mods/MoveThisHere/desc.txt` is the bilingual Steam Workshop description (BBCode); paste it into the uploader as-is. It should only change when player-visible features change.
+Keep [README.md](README.md) (build, test, install, multiplayer design, sync coverage, limitations, test plan) in step with behaviour changes. `mods/MoveThisHere/desc_en.txt` and `desc_zh.txt` are the English and Chinese Steam Workshop descriptions (BBCode), split per language so each one fits the upload field on its own; paste them into the uploader as-is. They should only change when player-visible features change.
+Steam caps a Workshop description at 8000 UTF-8 *bytes*, not characters (`k_cchPublishedDocumentDescriptionMax`), so the Chinese file costs three bytes per character; `build.cmd -Test` fails when either file outgrows that budget. Over the cap, the Workshop page only reports "there was an error saving your title and description", never a length message.
