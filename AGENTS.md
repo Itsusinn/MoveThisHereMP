@@ -1,0 +1,58 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository.
+
+## Project
+
+MoveThisHere is an [Oxygen Not Included](https://store.steampowered.com/app/457140/) mod that adds one building, the Hauling Point: a free, instant marker that duplicants fill with selected materials (solids, liquids, gases), which is then removed to drop the contents on that spot.
+
+This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) through `ONI_Together_API` 0.8.1. Read [MULTIPLAYER.md](MULTIPLAYER.md) before touching anything under `Multiplayer/`; it explains the design, sync coverage, known limitations and the in-game test plan.
+
+## Layout
+
+```
+source/MoveThisHere/                 mod source (C#, netstandard2.1, LangVersion 9.0)
+  Multiplayer/                       ONI Together integration (packets, Harmony patches, MP wrapper)
+  lib/ONI_Together_API.dll           vendored API assembly, shipped with the mod
+mods/MoveThisHere/                   mod.yaml, mod_info.yaml, anim, locales (en.po, zh.po), preview.png
+tests/MoveThisHere.Tests/            net8.0 console app: checks the packaged dist/ folder and packet compatibility
+tests/MoveThisHere.Multiplayer.Tests/ net8.0 console app: links production MP sources and runs them against a simulated game (GameFixture.cs)
+dist/MoveThisHere/                   build output, ready to copy into the game's mods folder (git-ignored)
+_tools/                              local .NET SDK, reference assemblies, caches, scratch tools (git-ignored)
+```
+
+Do not edit anything under `_tools/`, `dist/`, `obj/` or `bin/`; they are generated or local-only. `_tools/.cache/ci-*` folders are stale copies of the repo, not the source of truth.
+
+## Build and test
+
+Run from the repo root on Windows:
+
+```powershell
+build.cmd                                   # Debug build -> dist/MoveThisHere/
+build.cmd -Configuration Release -Test      # build + both test programs
+build.cmd -ONIPath "D:\SteamLibrary\steamapps\common\OxygenNotIncluded"
+build.cmd -GameManaged <dir>                # use a folder of reference assemblies instead of a game install
+```
+
+`build.cmd` wraps `build.ps1`, which prefers `_tools\dotnet\dotnet.exe` and falls back to `dotnet` on PATH (`global.json` pins SDK 8.0.100, rollForward latestFeature). The mod references game assemblies (`Assembly-CSharp`, `0Harmony`, Unity, Newtonsoft.Json) from `$(ONIPath)\OxygenNotIncluded_Data\Managed`; the build fails early with "Missing build reference" if they are not found, so pass `-ONIPath` or `-GameManaged`.
+
+`MoveThisHere.Tests` references the built DLLs in `dist/`, so always build the mod first (the `-Test` switch does this). The test projects are plain console apps that return a non-zero exit code on failure, not xUnit/NUnit.
+
+After any change, run `build.cmd -Configuration Release -Test` and make sure it exits 0. Placement, removal and live sync can only be fully verified in game; if a change affects them, say which items of the MULTIPLAYER.md test plan need manual checking.
+
+## Code rules
+
+- Target stays `netstandard2.1` with C# 9.0. Do not switch to net471/net48: `ONI_Together_API` is netstandard2.1 and a .NET Framework project cannot reference it. Avoid language or BCL features newer than that.
+- Single player must behave exactly like the original mod. Gate every multiplayer path on `MP.Present` / `MP.InSession` / `MP.IsHost` (see `Multiplayer/MP.cs`), and never let ONI Together being absent throw or spam the log.
+- Code that touches ONI Together types must survive API drift: resolve its internal types by name, wrap calls in try/catch, log a `[MoveThisHere/MP]` warning and fall back rather than crash.
+- Multiplayer integration is wired up in `MoveThisHere_Patch.OnAllModsLoaded` (packet auto-registration plus `BuildPacketPatch`, the BuildTool postfix and `HaulingPointRenamePatch`). New dynamic patches belong there, not in static `[HarmonyPatch]` attributes against ONI Together types.
+- Packets are duck-typed classes with `Serialize` / `Deserialize` / `OnDispatched`, registered via `PacketRegistryAPI.AutoRegisterAll`. Changing a packet's fields or order breaks compatibility with peers running another build; keep the packet compatibility test passing and bump `version` in `mods/MoveThisHere/mod_info.yaml` when the wire format changes.
+- Removal and settings are host-authoritative. Only the host calls `Storage.DropAll` and runs the `Sim1000ms` self-destruct in a session; clients send requests and apply the host's broadcast. Set `MP.Applying` while applying network values so change handlers do not echo them back.
+- Hauling points on the same cell are addressed by cell + `UserNameable` name. Preserve that addressing and the duplicate-name rejection.
+- If you add or rename a file under `source/MoveThisHere/Multiplayer/` that the multiplayer tests should cover, update the linked `<Compile Include>` list in `tests/MoveThisHere.Multiplayer.Tests/MoveThisHere.Multiplayer.Tests.csproj`.
+- User-facing strings go in `STRINGS.cs`; add matching entries to `mods/MoveThisHere/locales/en.po` and `zh.po`.
+- Match the surrounding style: four-space indentation in most files, tabs in the `Multiplayer/` files that already use them; short XML doc comments explaining *why*.
+
+## Docs
+
+Keep [README.md](README.md) (build, test, install) and [MULTIPLAYER.md](MULTIPLAYER.md) (design, sync coverage, limitations, test plan) in step with behaviour changes. `mods/MoveThisHere/readme.md` is the Steam Workshop description (BBCode list markup) and should only change when player-visible features change.
