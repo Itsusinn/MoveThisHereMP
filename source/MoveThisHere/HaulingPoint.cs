@@ -170,7 +170,7 @@ namespace MoveThisHere
 				if (idx > maxIndex) maxIndex = idx;
 			}
 
-			userNamed.SetName($"{BaseName} #{maxIndex + 1}");
+			HaulingPointRenamePatch.SetLocalName(userNamed, $"{BaseName} #{maxIndex + 1}");
 		}
 
 		private static int ExtractIndex(string name)
@@ -211,26 +211,16 @@ namespace MoveThisHere
 
         // ---- multiplayer sync -------------------------------------------------
 
-        private float netDirtyAt = -1f;
+        private HaulingPointNet.PendingState pendingState;
 
         /// <summary>
         /// Marks the settings as changed and lets <see cref="Update"/> coalesce the
         /// burst of SetSliderValue calls produced while a slider is dragged into a
         /// single packet.
         /// </summary>
-        internal void NotifyNetworkDirty()
-        {
-            if (!MP.InSession || MP.Applying) return;
-            netDirtyAt = Time.unscaledTime;
-        }
+        internal void NotifyNetworkDirty() => pendingState.Capture(this);
 
-        private void Update()
-        {
-            if (netDirtyAt < 0f) return;
-            if (Time.unscaledTime - netDirtyAt < 0.2f) return;
-            netDirtyAt = -1f;
-            HaulingPointNet.SendState(this);
-        }
+        private void Update() => pendingState.Flush(this);
 
         internal void WriteNetworkState(HaulingPointStatePacket packet)
         {
@@ -242,6 +232,9 @@ namespace MoveThisHere
 
         internal void ApplyNetworkState(float capacity, bool selfDestruct, bool spill, bool allowBottle)
         {
+            if (userMaxCapacity == capacity && storage.capacityKg == capacity && willSelfDestruct == selfDestruct
+                && willSpill == spill && allowManualPumpingStationFetching == allowBottle) return;
+
             userMaxCapacity = capacity;
             storage.capacityKg = capacity;
             willSelfDestruct = selfDestruct;

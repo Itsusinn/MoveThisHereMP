@@ -25,18 +25,16 @@ MoveThisHere deliberately bypasses all three:
 
 ### 1. Placement
 
-`Multiplayer/BuildToolPatch.cs` flips `DebugHandler.InstantBuildMode` for the
-duration of `BuildTool.TryBuild` **only when the selected def is `HaulingPoint`**,
-and restores it in a `Finalizer` (finalizers run after every prefix/postfix of
-every patch owner, so ONI Together's own postfix is guaranteed to observe the
-flag).
+`Multiplayer/BuildToolPatch.cs` records the object on the target cell's
+`MovePlacer` layer before `TryBuild`. The ONI Together postfix sends a
+`BuildPacket` for a hauling point only when a new marker appears on that layer.
+This filters rejected placements and repeated drag events while allowing a newly
+placed marker to share a cell with an existing one.
 
-ONI Together builds its `BuildPacket` at the end of `TryBuild` and reads exactly
-that flag, so the other peers now call `BuildingDef.Build` instead of placing a
-construction site. This is the same idiom ONI Together uses internally for
-utility buildings (`UtilityBuildPacket`).
-
-No reflection into ONI Together internals is involved.
+The patch sets `DebugHandler.InstantBuildMode` during the ONI Together postfix
+and restores it on exit. The local tool uses its normal placement path.
+`Multiplayer/BuildMaterialPatch.cs` also applies the mod's Vacuum material and
+temperature when debug or sandbox instant build bypasses `Instantiate`.
 
 Client-originated placements already reach every peer: `BuildPacket` is not
 `IBulkablePacket`, so `SendToAllOtherPeers` wraps it in `HostBroadcastPacket`,
@@ -55,10 +53,10 @@ only: it builds the marker with the same `BuildingDef.Build(...)` call the mod's
 own `Instantiate` patch uses, and skips ONI Together's validated path. Solid
 tiles are still rejected, matching the mod's own placement rule.
 
-The patch is installed manually in `OnAllModsLoaded` against the type resolved
-by name (`ONI_Together.Networking.Packets.Tools.Build.BuildPacket`). If ONI
-Together ever renames or moves it, the patch is simply not installed and
-placement falls back to ONI Together's own behaviour - the mod still loads.
+The outgoing postfix and incoming `BuildPacket.OnDispatched` patches are
+installed in `OnAllModsLoaded` against ONI Together types resolved by name. If
+an integration point is unavailable, the mod logs a warning and leaves that
+part of placement to ONI Together.
 
 ### 2. Removal
 
@@ -71,21 +69,30 @@ host: DropAll + DeleteObject + BroadcastDespawn ──► all clients: DeleteObj
 
 * only the host ever calls `Storage.DropAll`, so dropped items are spawned once;
 * `Sim1000ms` self-destruct only runs on the host while in a session;
-* a request for a building the host no longer has is answered with a plain
-  despawn broadcast, so clients cannot keep a ghost.
+* a request for a cell with no hauling points on the host triggers a despawn
+  broadcast to clean up the matching client copy.
 
 ### 3. Settings
 
 `HaulingPointStatePacket` carries `userMaxCapacity`, `willSelfDestruct`,
 `willSpill`, `allowManualPumpingStationFetching`.
 
-* whoever changes a value sends it (host → all clients, client → host);
-* the host relays a client's packet to the other clients, excluding the sender;
-* changes are coalesced by a 0.2 s debounce so dragging the slider does not
-  produce one packet per frame;
-* applying a packet sets `MP.Applying` so it is not echoed back out.
+* clients send proposals to the host. The host applies each edit in processing
+  order and broadcasts the result to all clients, including the author;
+* a 0.2 s debounce coalesces slider drags. It captures the edited settings
+  immediately so a host update arriving during that interval cannot replace
+  the pending edit;
+* applying a packet sets `MP.Applying` to suppress local change notifications.
 
-### 4. Registration
+### 4. Names
+
+Peers assign the default numbered names locally. A player rename goes through
+the host using the cell and previous name. ONI Together's generic rename
+packet uses a network ID shared by hauling points on the same cell, so the
+mod handles hauling-point renames itself and rejects duplicate names on that
+cell.
+
+### 5. Registration
 
 `MoveThisHere_Patch.OnAllModsLoaded` calls `PacketRegistryAPI.AutoRegisterAll`
 for this assembly. Packets are plain duck-typed classes with
@@ -99,21 +106,22 @@ by design).
 
 | Feature | Synced by |
 |---|---|
-| Building placement | ONI Together `BuildPacket` (with our instant-build flag) |
+| Building placement | ONI Together `BuildPacket` after a confirmed placement |
 | Building removal | `HaulingPointDespawnPacket` (this mod) |
 | Capacity slider | `HaulingPointStatePacket` (this mod) |
 | Auto bottle / auto drop / auto spill toggles | `HaulingPointStatePacket` (this mod) |
 | Stored contents, filter, meter | ONI Together generic storage/building sync |
-| Rename (UserNamable) | ONI Together `UserNameableChangePacket` |
+| Rename (UserNameable) | Host-confirmed `HaulingPointRenamePacket`, addressed by cell and previous name |
 
 ## Known limitations
 
 1. **Dropped items on remote peers** depend on ONI Together's spawn sync. If the
    items do not show up for a client, run a manual hard sync.
 2. **Stacked hauling points on one cell** are addressed by cell + `UserNameable`
-   name for settings and removal. If two peers happen to have assigned different
-   names, the wrong one can be updated/removed. Placement itself is not affected
-   (each placement packet is applied once per peer).
+   name for settings and removal. Operations require a unique matching name on
+   the receiving peer. If a rename is still syncing, retry once the names agree
+   on all peers. If an older save contains duplicate names on one cell, give
+   those markers distinct names in single player before hosting.
 3. **Both peers must run the same mod versions** (ONI Together + this mod), per
    ONI Together's protocol/mod validation.
 

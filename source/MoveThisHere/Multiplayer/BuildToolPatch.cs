@@ -5,50 +5,96 @@ using UnityEngine;
 namespace MoveThisHere.Multiplayer
 {
 	/// <summary>
-	/// A hauling point is built by calling BuildingDef.Build directly (see
-	/// MoveThisHere_Patch.BuildingDef_Instantiate_Patch), so it never goes through
-	/// the vanilla construction job.
-	///
-	/// ONI Together mirrors build placement with a BuildPacket that carries an
-	/// "InstantBuild" flag read from DebugHandler.InstantBuildMode at the end of
-	/// BuildTool.TryBuild. Without this patch the flag is false, so every other
-	/// peer would place a *construction site* instead of the finished marker.
-	///
-	/// We only flip the flag for the duration of the TryBuild call and restore it
-	/// in a Finalizer (Finalizers run after every prefix/postfix from every patch
-	/// owner, regardless of load order - a plain Postfix could restore the flag
-	/// before ONI Together's own Postfix reads it).
-	///
-	/// This mirrors the idiom ONI Together itself uses for utility buildings
-	/// (see UtilityBuildPacket).
+	/// Tracks whether TryBuild created a hauling point, then filters ONI Together's
+	/// BuildPacket sender. The instant-build flag is scoped to packet creation so
+	/// it cannot change which path the local BuildTool uses.
 	/// </summary>
 	[HarmonyPatch]
-	internal static class BuildTool_InstantBuildForHaulingPoint_Patch
+	internal static class BuildTool_HaulingPointPlacement_Patch
 	{
-		private static bool _savedInstantBuild;
-		private static bool _active;
+		private static Placement current;
+
+		internal readonly struct Placement
+		{
+			public readonly BuildTool Tool;
+			public readonly int Cell;
+			public readonly GameObject Previous;
+
+			public Placement(BuildTool tool, int cell, GameObject previous)
+			{
+				Tool = tool;
+				Cell = cell;
+				Previous = previous;
+			}
+		}
 
 		private static MethodBase TargetMethod()
 		{
 			return AccessTools.Method(typeof(BuildTool), "TryBuild", new[] { typeof(int) });
 		}
 
-		public static void Prefix(BuildTool __instance, BuildingDef ___def)
+		internal static void Prefix(BuildTool __instance, int cell, BuildingDef ___def, out Placement __state)
 		{
+			__state = current;
+			current = default;
 			if (!MP.InSession) return;
 			if (__instance == null || ___def == null) return;
 			if (___def.PrefabID != HaulingPointConfig.Id) return;
 
-			_savedInstantBuild = DebugHandler.InstantBuildMode;
-			_active = true;
-			DebugHandler.InstantBuildMode = true;
+			current = new Placement(__instance, cell, MarkerAt(cell));
 		}
 
-		public static void Finalizer()
+		internal static void Finalizer(Placement __state)
 		{
-			if (!_active) return;
-			_active = false;
-			DebugHandler.InstantBuildMode = _savedInstantBuild;
+			current = __state;
+		}
+
+		private static GameObject MarkerAt(int cell)
+		{
+			return Grid.IsValidCell(cell) ? Grid.Objects[cell, (int)ObjectLayer.MovePlacer] : null;
+		}
+
+		public static void PatchMultiplayerPostfix(Harmony harmony)
+		{
+			try
+			{
+				var patch = AccessTools.TypeByName("ONI_Together.Patches.ToolPatches.Build.BuildToolPatch");
+				var postfix = patch == null ? null : AccessTools.Method(patch, "Postfix", new[] { typeof(BuildTool), typeof(int) });
+				if (postfix == null)
+				{
+					Debug.LogWarning("[MoveThisHere/MP] BuildTool postfix not found - leaving placement to ONI Together");
+					return;
+				}
+
+				var patchType = typeof(BuildTool_HaulingPointPlacement_Patch);
+				harmony.Patch(postfix,
+					prefix: new HarmonyMethod(AccessTools.Method(patchType, nameof(BeforeMultiplayerPostfix))),
+					finalizer: new HarmonyMethod(AccessTools.Method(patchType, nameof(AfterMultiplayerPostfix))));
+			}
+			catch (System.Exception e)
+			{
+				Debug.LogWarning("[MoveThisHere/MP] could not filter outgoing placements: " + e);
+			}
+		}
+
+		public static bool BeforeMultiplayerPostfix(BuildTool __0, int __1, out bool? __state)
+		{
+			__state = null;
+			if (current.Tool == null || current.Tool != __0 || current.Cell != __1) return true;
+
+			// TryBuild is void and also returns normally on rejected or repeated
+			// input. BuildingDef.Build installs a new object on MovePlacer on success.
+			var placed = MarkerAt(__1);
+			if (placed == null || placed == current.Previous || placed.GetComponent<HaulingPoint>() == null) return false;
+
+			__state = DebugHandler.InstantBuildMode;
+			DebugHandler.InstantBuildMode = true;
+			return true;
+		}
+
+		public static void AfterMultiplayerPostfix(bool? __state)
+		{
+			if (__state.HasValue) DebugHandler.InstantBuildMode = __state.Value;
 		}
 	}
 }

@@ -35,6 +35,8 @@ namespace MoveThisHere
             // Take over ONI Together's BuildPacket for hauling points so a cell
             // shared with another building is not rejected by its validation.
             BuildPacketPatch.Apply(harmony);
+            BuildTool_HaulingPointPlacement_Patch.PatchMultiplayerPostfix(harmony);
+            HaulingPointRenamePatch.Apply(harmony);
         }
 
         [HarmonyPatch(typeof(Localization), "Initialize")]

@@ -5,6 +5,36 @@ using UnityEngine;
 
 namespace MoveThisHere.Multiplayer
 {
+	public sealed class HaulingPointRenamePacket : IPacket
+	{
+		public int Cell;
+		public string Key = string.Empty;
+		public string Name = string.Empty;
+		public bool Request;
+
+		public void Serialize(BinaryWriter writer)
+		{
+			writer.Write(Cell);
+			writer.Write(Key ?? string.Empty);
+			writer.Write(Name ?? string.Empty);
+			writer.Write(Request);
+		}
+
+		public void Deserialize(BinaryReader reader)
+		{
+			Cell = reader.ReadInt32();
+			Key = reader.ReadString();
+			Name = reader.ReadString();
+			Request = reader.ReadBoolean();
+		}
+
+		public void OnDispatched()
+		{
+			try { HaulingPointNet.ApplyRename(this); }
+			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] ApplyRename failed: " + e); }
+		}
+	}
+
 	/// <summary>
 	/// Building settings for one HaulingPoint (capacity slider + the three user
 	/// menu toggles). ONI Together's generic side-screen sync does not cover the
@@ -19,7 +49,7 @@ namespace MoveThisHere.Multiplayer
 		public bool SelfDestruct;
 		public bool Spill;
 		public bool AllowBottle;
-		/// <summary>Who authored the change, so the host can relay without echoing.</summary>
+		/// <summary>Who authored the original edit.</summary>
 		public ulong Sender;
 
 		public void Serialize(BinaryWriter writer)

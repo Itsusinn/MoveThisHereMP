@@ -10,7 +10,7 @@ namespace MoveThisHere.Multiplayer
 	/// Send/apply helpers for the hauling point packets.
 	///
 	/// Authority model:
-	///  * settings - whoever changes them sends; the host relays to the others.
+	///  * settings - the host commits edits and broadcasts the resulting state.
 	///  * removal  - the host performs it (drop + delete) and tells the clients;
 	///               a client only asks the host to do it, so item drops are
 	///               spawned exactly once, on the host.
@@ -20,45 +20,78 @@ namespace MoveThisHere.Multiplayer
 		private const float RequestCooldown = 1f;
 		private static readonly Dictionary<int, float> LastRequestAt = new Dictionary<int, float>();
 
+		internal struct PendingState
+		{
+			private const float DebounceSeconds = 0.2f;
+			private HaulingPointStatePacket pending;
+			private float changedAt;
+
+			public void Capture(HaulingPoint point)
+			{
+				if (!MP.InSession || MP.Applying) return;
+
+				// Capture at edit time because a host update can arrive before Flush.
+				pending ??= new HaulingPointStatePacket();
+				point.WriteNetworkState(pending);
+				changedAt = Time.unscaledTime;
+			}
+
+			public void Flush(HaulingPoint point)
+			{
+				if (pending == null) return;
+				if (!MP.InSession)
+				{
+					pending = null;
+					return;
+				}
+				if (Time.unscaledTime - changedAt < DebounceSeconds) return;
+
+				var packet = pending;
+				pending = null;
+				SendState(point, packet);
+			}
+		}
+
 		public static string NameOf(HaulingPoint point)
 		{
 			var named = point.GetComponent<UserNameable>();
 			return named != null ? (named.savedName ?? string.Empty) : string.Empty;
 		}
 
-		public static HaulingPoint Find(int cell, string key)
+		private static HaulingPoint Find(int cell, string key, out bool cellHasPoint, out bool keyTaken)
 		{
+			cellHasPoint = false;
+			keyTaken = false;
 			if (!Grid.IsValidCell(cell)) return null;
 
 			var all = UnityEngine.Object.FindObjectsOfType<HaulingPoint>();
-			HaulingPoint fallback = null;
+			HaulingPoint match = null;
+			key ??= string.Empty;
 			foreach (var candidate in all)
 			{
 				if (candidate == null) continue;
 				if (Grid.PosToCell(candidate) != cell) continue;
 
-				if (fallback == null) fallback = candidate;
-				if (string.IsNullOrEmpty(key)) return candidate;
-				if (NameOf(candidate) == key) return candidate;
+				cellHasPoint = true;
+				if (NameOf(candidate) != key) continue;
+				if (keyTaken) return null;
+				keyTaken = true;
+				match = candidate;
 			}
-			return fallback;
+			return match;
 		}
 
-		public static void SendState(HaulingPoint point)
+		private static void SendState(HaulingPoint point, HaulingPointStatePacket packet)
 		{
-			if (!MP.InSession || MP.Applying || point == null) return;
+			if (point == null) return;
 
-			var packet = new HaulingPointStatePacket
-			{
-				Cell = Grid.PosToCell(point),
-				Key = NameOf(point),
-				Sender = MP.LocalId
-			};
-			point.WriteNetworkState(packet);
+			packet.Cell = Grid.PosToCell(point);
+			packet.Key = NameOf(point);
+			packet.Sender = MP.LocalId;
 
 			try
 			{
-				if (MP.IsHost) PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable);
+				if (MP.IsHost) ApplyState(point, packet);
 				else PacketSenderAPI.SendToHost(packet, PacketSendMode.Reliable);
 			}
 			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] SendState failed: " + e); }
@@ -68,24 +101,58 @@ namespace MoveThisHere.Multiplayer
 		{
 			if (!MP.InSession) return;
 
-			var point = Find(packet.Cell, packet.Key);
+			var point = Find(packet.Cell, packet.Key, out _, out _);
 			if (point == null) return;
+			ApplyState(point, packet);
+		}
 
+		private static void ApplyState(HaulingPoint point, HaulingPointStatePacket packet)
+		{
+			bool wasApplying = MP.Applying;
 			MP.Applying = true;
 			try { point.ApplyNetworkState(packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle); }
-			finally { MP.Applying = false; }
+			finally { MP.Applying = wasApplying; }
 
-			// Host is the hub: forward a client's change to the other clients.
-			if (MP.IsHost && packet.Sender != MP.LocalId)
+			if (MP.IsHost)
 			{
-				try
-				{
-					var excluded = packet.Sender == 0UL
-						? new HashSet<ulong>()
-						: new HashSet<ulong> { packet.Sender };
-					PacketSenderAPI.SendToAllExcluding(packet, excluded, PacketSendMode.Reliable);
-				}
-				catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] relay state failed: " + e); }
+				// The origin may already have applied another host update.
+				PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable);
+			}
+		}
+
+		public static void RequestRename(HaulingPoint point, string name)
+		{
+			var packet = new HaulingPointRenamePacket
+			{
+				Cell = Grid.PosToCell(point),
+				Key = NameOf(point),
+				Name = name ?? string.Empty,
+				Request = !MP.IsHost
+			};
+			try
+			{
+				if (packet.Request) PacketSenderAPI.SendToHost(packet, PacketSendMode.Reliable);
+				else ApplyRename(packet);
+			}
+			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] RequestRename failed: " + e); }
+		}
+
+		public static void ApplyRename(HaulingPointRenamePacket packet)
+		{
+			if (!MP.InSession || (packet.Request && !MP.IsHost) || packet.Key == packet.Name) return;
+
+			var point = Find(packet.Cell, packet.Key, out _, out _);
+			if (point == null) return;
+			Find(packet.Cell, packet.Name, out _, out bool nameTaken);
+			if (nameTaken) return;
+			var named = point.GetComponent<UserNameable>();
+			if (named == null) return;
+
+			HaulingPointRenamePatch.SetLocalName(named, packet.Name);
+			if (MP.IsHost)
+			{
+				packet.Request = false;
+				PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable);
 			}
 		}
 
@@ -130,19 +197,19 @@ namespace MoveThisHere.Multiplayer
 
 		public static void ApplyDespawn(HaulingPointDespawnPacket packet)
 		{
-			if (!MP.InSession) return;
+			if (!MP.InSession || !Grid.IsValidCell(packet.Cell)) return;
 
 			if (packet.Request)
 			{
 				// Only the host acts on a request.
 				if (!MP.IsHost) return;
 
-				var requested = Find(packet.Cell, packet.Key);
+				var requested = Find(packet.Cell, packet.Key, out bool cellHasPoint, out _);
 				if (requested == null)
 				{
-					// The host no longer has it either - make sure the clients drop
-					// their copy instead of keeping a ghost forever.
-					BroadcastDespawn(packet.Cell, packet.Key);
+					// A renamed or ambiguously named point may still exist here.
+					// Only confirm cleanup when the host's cell has no markers left.
+					if (!cellHasPoint) BroadcastDespawn(packet.Cell, packet.Key);
 					return;
 				}
 
@@ -151,7 +218,7 @@ namespace MoveThisHere.Multiplayer
 				return;
 			}
 
-			var point = Find(packet.Cell, packet.Key);
+			var point = Find(packet.Cell, packet.Key, out _, out _);
 			if (point == null) return;
 
 			var remote = point.GetComponent<DeconstructableHaulingPoint>();
