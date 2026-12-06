@@ -60,6 +60,13 @@ namespace MoveThisHere.Multiplayer
 			}
 		}
 
+		/// <summary>
+		/// The single authority switch. Client means "in a session but not the host",
+		/// which is what every removal and settings path has always assumed.
+		/// </summary>
+		public static SessionRole Role =>
+			!InSession ? SessionRole.Solo : IsHost ? SessionRole.Host : SessionRole.Client;
+
 		public static ulong LocalId
 		{
 			get

@@ -9,5 +9,6 @@
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointNet.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointPackets.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointRenamePatch.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/SessionRole.cs" LinkBase="Production" />
   </ItemGroup>
 </Project>

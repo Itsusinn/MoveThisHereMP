@@ -113,7 +113,7 @@ namespace MoveThisHere
 
             ChoreType fetch_chore_type = Db.Get().ChoreTypes.Get(choreTypeID);
 
-            forbidden_tags = (allowManualPumpingStationFetching ? new Tag[0] : new Tag[2] { GameTags.LiquidSource, GameTags.GasSource });
+            forbidden_tags = ForbiddenTagsFor(allowManualPumpingStationFetching);
 
             filteredStorage = new FilteredStorageHaulingPoint(this, forbidden_tags, null, use_logic_meter, fetch_chore_type);
             //replacing capacity_control slider in filteredstorage - leave it null and do the logic for it here
@@ -135,10 +135,9 @@ namespace MoveThisHere
             storage.capacityKg = userMaxCapacity; //set this up since capacitykg isn't serialized, I'm sure there is an easier way but whatever
                                                   //must read serialized variables during onspawn, not initialize, I guess they are not unserialized until now.
 
-            forbidden_tags = (allowManualPumpingStationFetching ? new Tag[0] : new Tag[2] { GameTags.LiquidSource, GameTags.GasSource });
-            filteredStorage.SetForbiddenTags(forbidden_tags);
+            RefreshForbiddenTags();
             filteredStorage.FilterChanged();
-			
+
 			AssignUniqueName();
         }
 		
@@ -188,8 +187,7 @@ namespace MoveThisHere
         {
             allowManualPumpingStationFetching = !allowManualPumpingStationFetching;
 
-            forbidden_tags = (allowManualPumpingStationFetching ? new Tag[0] : new Tag[2] { GameTags.LiquidSource, GameTags.GasSource });
-            filteredStorage.SetForbiddenTags(forbidden_tags);
+            RefreshForbiddenTags();
             filteredStorage.FilterChanged();
             NotifyNetworkDirty();
         }
@@ -235,13 +233,35 @@ namespace MoveThisHere
             if (userMaxCapacity == capacity && storage.capacityKg == capacity && willSelfDestruct == selfDestruct
                 && willSpill == spill && allowManualPumpingStationFetching == allowBottle) return;
 
+            ApplySettings(capacity, selfDestruct, spill, allowBottle);
+        }
+
+        /// <summary>
+        /// Auto-Bottle off keeps duplicants away from both liquid and gas hand pumps.
+        /// Every path derives the fetch filter here so they cannot disagree.
+        /// </summary>
+        private static Tag[] ForbiddenTagsFor(bool allowBottle) =>
+            allowBottle ? new Tag[0] : new Tag[2] { GameTags.LiquidSource, GameTags.GasSource };
+
+        private void RefreshForbiddenTags()
+        {
+            forbidden_tags = ForbiddenTagsFor(allowManualPumpingStationFetching);
+            filteredStorage.SetForbiddenTags(forbidden_tags);
+        }
+
+        /// <summary>
+        /// The one transition that replaces the whole settings set (network state,
+        /// copy settings, blueprints). The Spill and Auto-Drop toggles change a single
+        /// field instead, so they do not restart fetch chores.
+        /// </summary>
+        private void ApplySettings(float capacity, bool selfDestruct, bool spill, bool allowBottle)
+        {
             userMaxCapacity = capacity;
             storage.capacityKg = capacity;
             willSelfDestruct = selfDestruct;
             willSpill = spill;
             allowManualPumpingStationFetching = allowBottle;
-            forbidden_tags = (allowManualPumpingStationFetching ? new Tag[0] : new Tag[2] { GameTags.LiquidSource, GameTags.GasSource });
-            filteredStorage.SetForbiddenTags(forbidden_tags);
+            RefreshForbiddenTags();
             filteredStorage.FilterChanged();
         }
 
@@ -256,14 +276,8 @@ namespace MoveThisHere
                 if (!(component == null))
                 {
                     //this is copying settings TO the local variables from clipboard component
-                    userMaxCapacity = component.userMaxCapacity;
-                    storage.capacityKg = userMaxCapacity;
-                    willSelfDestruct = component.willSelfDestruct;
-                    willSpill = component.willSpill;
-                    allowManualPumpingStationFetching = component.allowManualPumpingStationFetching;
-                    forbidden_tags = (allowManualPumpingStationFetching ? new Tag[0] : new Tag[1] { GameTags.LiquidSource });
-                    filteredStorage.SetForbiddenTags(forbidden_tags);
-                    filteredStorage.FilterChanged();
+                    ApplySettings(component.userMaxCapacity, component.willSelfDestruct,
+                        component.willSpill, component.allowManualPumpingStationFetching);
                     NotifyNetworkDirty();
 
                 }
@@ -298,15 +312,9 @@ namespace MoveThisHere
                 bool willSpill = token_willSpill.Value<bool>();
                 bool allowManualPumpingStationFetching = token_allowManualPumpingStationFetching.Value<bool>();
 				
-                targetHaulingPoint.userMaxCapacity = userMaxCapacity;
-				targetHaulingPoint.storage.capacityKg = userMaxCapacity;
-				targetHaulingPoint.willSelfDestruct = willSelfDestruct;
-				targetHaulingPoint.willSpill = willSpill;
-				targetHaulingPoint.allowManualPumpingStationFetching = allowManualPumpingStationFetching;
-                Tag[] forbidden_tags = (allowManualPumpingStationFetching ? new Tag[0] : new Tag[1] { GameTags.LiquidSource });   
-				targetHaulingPoint.forbidden_tags = forbidden_tags;
-				targetHaulingPoint.filteredStorage.SetForbiddenTags(forbidden_tags);
-				targetHaulingPoint.filteredStorage.FilterChanged();
+				targetHaulingPoint.ApplySettings(userMaxCapacity, willSelfDestruct, willSpill, allowManualPumpingStationFetching);
+				// No-op outside a session; in one, blueprint settings reach the other peers.
+				targetHaulingPoint.NotifyNetworkDirty();
 			}
 		}
 
@@ -338,7 +346,7 @@ namespace MoveThisHere
             // In multiplayer the host owns the world state; it performs the removal
             // (and the item drop) once and broadcasts it. Clients must not do it
             // locally or the building would vanish twice / items would duplicate.
-            if (MP.InSession && !MP.IsHost) return;
+            if (MP.Role == SessionRole.Client) return;
 
             if ((AmountStored / userMaxCapacity) >= .99) //give a little wiggle for sublimination, stock margin doesn't work with low mass
             {
@@ -405,22 +413,20 @@ namespace MoveThisHere
         {
             // Multiplayer: the host is authoritative for world changes, because
             // deleting the building also spawns the dropped items.
-            if (MP.InSession)
+            switch (MP.Role)
             {
-                if (MP.IsHost)
-                {
+                case SessionRole.Host:
                     HostDeconstructAndBroadcast();
-                }
-                else
-                {
+                    break;
+                case SessionRole.Client:
                     // Ask the host; the local copy disappears when the host's
                     // broadcast comes back. This keeps item drops single-sourced.
                     HaulingPointNet.RequestDespawn(GetComponent<HaulingPoint>());
-                }
-                return;
+                    break;
+                default:
+                    LocalDeconstruct(dropContents: true);
+                    break;
             }
-
-            LocalDeconstruct(dropContents: true);
         }
 
         /// <summary>Host: perform the real removal (with item drop) and tell everyone.</summary>

@@ -12,6 +12,7 @@ Run("Stale marker name never updates or removes another marker", StaleName);
 Run("Stacked markers require a unique exact name for updates and removal", MatchStackedMarkers);
 Run("A rename changes the same stacked marker on host and client", RenameStackedMarker);
 Run("Despawn requests clean up ghost copies only when the host cell is empty", DespawnGhost);
+Run("Removing two stacked markers quickly sends one request per marker", StackedRemovalRequests);
 Run("Concurrent host and client settings converge on every peer", ConcurrentSettings);
 Run("Debounced client edit survives an intervening broadcast", ClientEditDuringDebounce);
 Run("Debounced host edit is committed locally as well as broadcast", HostEditDuringDebounce);
@@ -172,6 +173,25 @@ static void DespawnGhost()
     MP.UsePeer(recipient, ghost);
     packet.OnDispatched();
     Equal(1, ghost.Removal.Deletions, "Deleted client ghost copy");
+}
+
+static void StackedRemovalRequests()
+{
+    var first = new HaulingPoint(9, "First");
+    var second = new HaulingPoint(9, "Second");
+    MP.UsePeer(2, first, second);
+    PacketSenderAPI.Pending.Clear();
+    UnityEngine.Time.unscaledTime = 100f;
+
+    HaulingPointNet.RequestDespawn(first);
+    HaulingPointNet.RequestDespawn(first);
+    HaulingPointNet.RequestDespawn(second);
+    Equal(2, PacketSenderAPI.Pending.Count, "One request per marker within the cooldown");
+
+    UnityEngine.Time.unscaledTime = 101.5f;
+    HaulingPointNet.RequestDespawn(first);
+    Equal(3, PacketSenderAPI.Pending.Count, "Retry allowed after the cooldown");
+    PacketSenderAPI.Pending.Clear();
 }
 
 static void RenameStackedMarker()

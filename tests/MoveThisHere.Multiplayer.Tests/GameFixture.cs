@@ -134,6 +134,7 @@ namespace MoveThisHere.Multiplayer
         public static bool Applying;
         public static ulong LocalId;
         public static bool IsHost => LocalId == 1;
+        public static SessionRole Role => !InSession ? SessionRole.Solo : IsHost ? SessionRole.Host : SessionRole.Client;
 
         public static void UsePeer(ulong id, params HaulingPoint[] points)
         {

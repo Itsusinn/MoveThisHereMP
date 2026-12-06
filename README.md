@@ -148,6 +148,19 @@ Peers assign default numbered names locally. Player renames go through the host 
 
 `MoveThisHere_Patch.OnAllModsLoaded` calls `PacketRegistryAPI.AutoRegisterAll` for this assembly. Packets are plain duck-typed classes with `Serialize` / `Deserialize` / `OnDispatched`; ONI Together wraps them in `ModApiPacket<T>` (its registry cannot rely on interface identity across assemblies).
 
+### State machines
+
+Each state machine has one owner; change it there rather than re-deriving its state elsewhere.
+
+| State machine | States and transitions | Owner |
+|---|---|---|
+| Session role | `Solo` (no session), `Host`, `Client`, read through `MP.Role` | `Multiplayer/SessionRole.cs`, `Multiplayer/MP.cs` |
+| Marker removal | Solo and host: Alive → Removed (drop, then delete; the host also broadcasts). Client: Alive → Requested (one request per marker per second) → Removed when the host's broadcast arrives | `DeconstructableHaulingPoint.OnDeconstruct`, `HaulingPointNet.RequestDespawn` / `ApplyDespawn` |
+| Settings edit | Idle → Pending (captured at edit time, 0.2 s debounce) → committed by the host or sent to it | `HaulingPointNet.PendingState` |
+| Settings values | A whole settings set is written only by `HaulingPoint.ApplySettings`, which also derives the Auto-Bottle fetch filter | `HaulingPoint.cs` |
+| Packet direction | `Request = true`: client → host; `false`: host → all clients | `Multiplayer/HaulingPointPackets.cs` |
+| Placement tracking | Idle → Tracking (tool, cell, previous marker) for one `TryBuild`, restored by its finalizer | `Multiplayer/BuildToolPatch.cs` |
+
 ### Sync coverage
 
 | Feature | Synced by |
@@ -177,6 +190,8 @@ Run with a host and one or two clients (two or three machines):
 - [ ] Client moves the capacity slider → host and client show the same value.
 - [ ] Client toggles Auto-Drop / Auto-Spill / Auto-Bottle → host matches.
 - [ ] Client clicks Remove → disappears on both, items drop once.
+- [ ] Client removes two markers stacked on one cell within a second → both disappear everywhere, items drop once each.
+- [ ] Copy settings (or apply a blueprint) from a marker with Auto-Bottle off → duplicants skip both liquid and gas hand pumps, and in a session the settings match on every peer.
 - [ ] Rename one of two markers on the same cell, then change its capacity and remove it → the other marker keeps its settings and remains on every peer.
 - [ ] Move the same marker's slider on host and client within 0.2 seconds → every peer converges on the same value.
 - [ ] Host fills a marker with Auto-Drop on → disappears on both when full.

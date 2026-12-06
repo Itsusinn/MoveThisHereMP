@@ -18,7 +18,14 @@ namespace MoveThisHere.Multiplayer
 	internal static class HaulingPointNet
 	{
 		private const float RequestCooldown = 1f;
-		private static readonly Dictionary<int, float> LastRequestAt = new Dictionary<int, float>();
+
+		/// <summary>
+		/// Removal requests this client sent recently, per marker (cell + name).
+		/// A repeat click inside the cooldown is dropped, but removing a second
+		/// marker stacked on the same cell is not.
+		/// </summary>
+		private static readonly Dictionary<(int Cell, string Key), float> LastRequestAt =
+			new Dictionary<(int Cell, string Key), float>();
 
 		internal struct PendingState
 		{
@@ -91,7 +98,7 @@ namespace MoveThisHere.Multiplayer
 
 			try
 			{
-				if (MP.IsHost) ApplyState(point, packet);
+				if (MP.Role == SessionRole.Host) ApplyState(point, packet);
 				else PacketSenderAPI.SendToHost(packet, PacketSendMode.Reliable);
 			}
 			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] SendState failed: " + e); }
@@ -127,7 +134,7 @@ namespace MoveThisHere.Multiplayer
 				Cell = Grid.PosToCell(point),
 				Key = NameOf(point),
 				Name = name ?? string.Empty,
-				Request = !MP.IsHost
+				Request = MP.Role != SessionRole.Host
 			};
 			try
 			{
@@ -162,20 +169,34 @@ namespace MoveThisHere.Multiplayer
 			if (!MP.InSession || point == null) return;
 
 			int cell = Grid.PosToCell(point);
+			string key = NameOf(point);
 			float now = Time.unscaledTime;
-			if (LastRequestAt.TryGetValue(cell, out float last) && now - last < RequestCooldown) return;
-			LastRequestAt[cell] = now;
+			PruneExpiredRequests(now);
+			if (LastRequestAt.ContainsKey((cell, key))) return;
+			LastRequestAt[(cell, key)] = now;
 
 			var packet = new HaulingPointDespawnPacket
 			{
 				Cell = cell,
-				Key = NameOf(point),
+				Key = key,
 				Sender = MP.LocalId,
 				Request = true
 			};
 
 			try { PacketSenderAPI.SendToHost(packet, PacketSendMode.Reliable); }
 			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] RequestDespawn failed: " + e); }
+		}
+
+		/// <summary>Forgets requests older than the cooldown so a retry is allowed and the table stays small.</summary>
+		private static void PruneExpiredRequests(float now)
+		{
+			if (LastRequestAt.Count == 0) return;
+			var expired = new List<(int Cell, string Key)>();
+			foreach (var entry in LastRequestAt)
+			{
+				if (now - entry.Value >= RequestCooldown) expired.Add(entry.Key);
+			}
+			foreach (var id in expired) LastRequestAt.Remove(id);
 		}
 
 		/// <summary>Host side: tell every client the building is gone.</summary>
