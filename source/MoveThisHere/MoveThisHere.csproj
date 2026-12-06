@@ -1,0 +1,88 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    MoveThisHere - multiplayer refactor.
+
+    Target framework is netstandard2.1 (not net471) because ONI_Together_API is
+    published as a netstandard2.1 assembly and a classic .NET Framework project
+    cannot reference it. Unity/ONI's Mono runtime loads netstandard2.1 mods fine -
+    ONI Together itself targets netstandard2.1.
+
+    The game assemblies are net48, but raw <Reference> items are not TFM-checked
+    by MSBuild, so referencing them from a netstandard2.1 project works.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>MoveThisHere</AssemblyName>
+    <RootNamespace>MoveThisHere</RootNamespace>
+    <LangVersion>9.0</LangVersion>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414</NoWarn>
+
+    <!-- Point these at your install / mod dir, or pass them on the command line. -->
+    <ONIPath Condition="'$(ONIPath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded</ONIPath>
+    <GameManaged>$(ONIPath)\OxygenNotIncluded_Data\Managed</GameManaged>
+    <ModFolder Condition="'$(ModFolder)' == ''">$(MSBuildProjectDirectory)\..\..\dist\MoveThisHere</ModFolder>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="0Harmony">
+      <HintPath>$(GameManaged)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(GameManaged)\Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp-firstpass">
+      <HintPath>$(GameManaged)\Assembly-CSharp-firstpass.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(GameManaged)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(GameManaged)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>$(GameManaged)\Newtonsoft.Json.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+
+    <!-- Vendored so the build does not need a NuGet feed. Shipped next to the mod dll. -->
+    <Reference Include="ONI_Together_API">
+      <HintPath>$(MSBuildProjectDirectory)\lib\ONI_Together_API.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="anim\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="locales\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Lay out a ready-to-drop-in mod folder: dll + API dll + assets + yaml. -->
+  <Target Name="AssembleModFolder" AfterTargets="Build">
+    <ItemGroup>
+      <ModPayload Include="$(TargetDir)$(AssemblyName).dll" />
+      <ModPayload Include="$(TargetDir)$(AssemblyName).pdb" Condition="Exists('$(TargetDir)$(AssemblyName).pdb')" />
+      <ModPayload Include="$(MSBuildProjectDirectory)\lib\ONI_Together_API.dll" />
+      <ModPayload Include="$(MSBuildProjectDirectory)\..\..\mods\MoveThisHere\mod.yaml" />
+      <ModPayload Include="$(MSBuildProjectDirectory)\..\..\mods\MoveThisHere\mod_info.yaml" />
+      <ModPayload Include="$(MSBuildProjectDirectory)\..\..\mods\MoveThisHere\preview.png" Condition="Exists('$(MSBuildProjectDirectory)\..\..\mods\MoveThisHere\preview.png')" />
+    </ItemGroup>
+    <MakeDir Directories="$(ModFolder)" />
+    <Copy SourceFiles="@(ModPayload)" DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <AnimPayload Include="$(MSBuildProjectDirectory)\anim\**\*" />
+      <LocalePayload Include="$(MSBuildProjectDirectory)\locales\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(AnimPayload)" DestinationFiles="@(AnimPayload->'$(ModFolder)\anim\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(LocalePayload)" DestinationFiles="@(LocalePayload->'$(ModFolder)\locales\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Mod assembled at $(ModFolder)" />
+  </Target>
+</Project>
