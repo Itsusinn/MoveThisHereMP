@@ -14,6 +14,8 @@ Run("Stacked markers require a unique exact name for updates and removal", Match
 Run("A rename changes the same stacked marker on host and client", RenameStackedMarker);
 Run("Despawn requests clean up ghost copies only when the host cell is empty", DespawnGhost);
 Run("Removing two stacked markers quickly sends one request per marker", StackedRemovalRequests);
+Run("Stored contents follow the host's marker and never clear it", StorageFollowsHost);
+Run("A client asks the host for contents and receives them", StorageRequest);
 Run("Concurrent host and client settings converge on every peer", ConcurrentSettings);
 Run("Debounced client edit survives an intervening broadcast", ClientEditDuringDebounce);
 Run("Debounced host edit is committed locally as well as broadcast", HostEditDuringDebounce);
@@ -200,6 +202,76 @@ static void StackedRemovalRequests()
     UnityEngine.Time.unscaledTime = 50f;
     HaulingPointNet.RequestDespawn(first);
     Equal(4, PacketSenderAPI.Pending.Count, "A clock that went backwards does not block removal");
+    PacketSenderAPI.Pending.Clear();
+}
+
+static void StorageFollowsHost()
+{
+    var hostMarker = new HaulingPoint(4, "Marker");
+    var clientMarker = new HaulingPoint(4, "Marker");
+
+    var hostItem = new UnityEngine.GameObject("SandStone", 300f, null);
+    hostItem.Primary.Mass = 500f;
+    hostItem.Primary.Temperature = 300f;
+    hostMarker.StorageData.items.Add(hostItem);
+
+    var stale = new UnityEngine.GameObject("Copper", 300f, null);
+    stale.Primary.Mass = 300f;
+    clientMarker.StorageData.items.Add(stale);
+
+    PacketSenderAPI.Pending.Clear();
+    MP.UsePeer(1, hostMarker);
+    HaulingPointNet.SendStorage(hostMarker);
+    Equal(2, PacketSenderAPI.Pending.Count, "the broadcast reaches every client");
+
+    var (recipient, packet) = PacketSenderAPI.Pending.Dequeue();
+    MP.UsePeer(recipient, clientMarker);
+    packet.OnDispatched();
+
+    Equal(1, clientMarker.StorageData.items.Count, "client marker holds exactly the host's item");
+    Equal(("SandStone", 500f, 300f),
+        (clientMarker.StorageData.items[0].Material,
+         clientMarker.StorageData.items[0].Primary.Mass,
+         clientMarker.StorageData.items[0].Primary.Temperature),
+        "client item matches the host");
+    Equal(false, MP.Applying, "MP.Applying restored after applying contents");
+
+    // A broadcast looping back to the host must not clear its own storage.
+    MP.UsePeer(1, hostMarker);
+    HaulingPointNet.ApplyStorage(new HaulingPointStoragePacket { Cell = 4, Key = "Marker" });
+    Equal(1, hostMarker.StorageData.items.Count, "host storage untouched");
+    PacketSenderAPI.Pending.Clear();
+}
+
+static void StorageRequest()
+{
+    var clientMarker = new HaulingPoint(5, "Marker");
+    var hostMarker = new HaulingPoint(5, "Marker");
+    var item = new UnityEngine.GameObject("Water", 300f, null);
+    item.Primary.Mass = 42f;
+    item.Primary.Temperature = 300f;
+    hostMarker.StorageData.items.Add(item);
+
+    PacketSenderAPI.Pending.Clear();
+    MP.UsePeer(2, clientMarker);
+    HaulingPointNet.RequestStorage(clientMarker);
+    Equal(1, PacketSenderAPI.Pending.Count, "one contents request");
+
+    var (hostRecipient, request) = PacketSenderAPI.Pending.Dequeue();
+    Equal(1UL, hostRecipient, "request is addressed to the host");
+
+    MP.UsePeer(1, hostMarker);
+    request.OnDispatched();
+    Equal(2, PacketSenderAPI.Pending.Count, "host answers every client");
+
+    var (recipient, reply) = PacketSenderAPI.Pending.Dequeue();
+    MP.UsePeer(recipient, clientMarker);
+    reply.OnDispatched();
+
+    Equal(1, clientMarker.StorageData.items.Count, "client received the contents");
+    Equal(("Water", 42f),
+        (clientMarker.StorageData.items[0].Material, clientMarker.StorageData.items[0].Primary.Mass),
+        "client item matches the host");
     PacketSenderAPI.Pending.Clear();
 }
 

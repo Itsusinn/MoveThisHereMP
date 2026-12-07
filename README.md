@@ -210,7 +210,13 @@ ONI Together's generic side-screen sync also sees the capacity slider (it is an 
 
 Peers assign default numbered names locally. Player renames go through the host via `HaulingPointRenamePacket`, addressed by cell and previous name. ONI Together's generic rename packet uses a network ID shared by hauling points on the same cell, so MoveThisHere handles hauling-point renames itself and rejects duplicate names on that cell.
 
-#### 5. Packet registration
+#### 5. Stored contents
+
+ONI Together's per-item `StorageItemPacket` is not usable for marker contents: it is addressed by the item's NetId and can arrive before that item's spawn packet, so the receiver queues and then drops it (MEMORY §7.3). The mod sends `HaulingPointStoragePacket` with the marker's whole contents whenever its storage changes, and answers a `Request = true` packet with the same snapshot.
+
+The host is the only writer: a client's local contents are replaced by the host's snapshot when the client joins (a ticker asks once per marker) and after any local store, because duplicants run on the host. Applying a snapshot removes the client's items without dropping them in the world and respawns the listed ones, so contents, fill meter and Auto-Drop agree with the host. ONI Together's item packet is skipped for hauling points, which also removes the `queued pending removal` log noise those deliveries used to produce.
+
+#### 6. Packet registration
 
 `MoveThisHere_Patch.OnAllModsLoaded` calls `PacketRegistryAPI.AutoRegisterAll` for this assembly. Packets are plain duck-typed classes with `Serialize` / `Deserialize` / `OnDispatched`; ONI Together wraps them in `ModApiPacket<T>` (its registry cannot rely on interface identity across assemblies).
 
@@ -224,6 +230,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Marker removal | Solo and host: Alive → Removed (drop, then delete; the host also broadcasts). Client: Alive → Requested (one request per marker per second) → Removed when the host's broadcast arrives | `DeconstructableHaulingPoint.OnDeconstruct`, `HaulingPointNet.RequestDespawn` / `ApplyDespawn` |
 | Settings edit | Idle → Pending (captured at edit time, 0.2 s debounce) → committed by the host or sent to it | `HaulingPointNet.PendingState` |
 | Settings values | A whole settings set is written only by `HaulingPoint.ApplySettings`, which clamps capacity to the slider range and derives the Auto-Bottle fetch filter | `HaulingPoint.cs` |
+| Stored contents | Unconfirmed → Confirmed: a client asks for a marker's contents until the host answers; the host broadcasts again on every store/remove | `Multiplayer/StorageSync.cs`, `HaulingPointNet.ApplyStorage` |
 | Packet direction | `Request = true`: client → host; `false`: host → all clients | `Multiplayer/HaulingPointPackets.cs` |
 | Placement tracking | Idle → Tracking (tool, cell, previous marker) for one `TryBuild`, restored by its finalizer | `Multiplayer/BuildToolPatch.cs` |
 
@@ -235,8 +242,8 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Building removal / Auto-Drop | `HaulingPointDespawnPacket` (this mod, addressed by cell + name; ONI Together's cell + layer deconstruct is filtered for hauling points) |
 | Capacity slider | `HaulingPointStatePacket` (this mod); ONI Together's generic slider sync is suppressed for hauling points |
 | Auto-Bottle / Auto-Drop / Auto-Spill toggles | `HaulingPointStatePacket` (this mod) |
-| Stored contents | **Not synced today** — see known limitation 8. ONI Together's `StorageItemPacket` can arrive before the item's own spawn packet and is dropped; a manual hard sync makes the host's storage authoritative on every peer. |
-| Fill meter | Drawn from that peer's own stored contents, so it only matches while the storages match |
+| Stored contents | `HaulingPointStoragePacket` (this mod, host-authoritative, cell + name; broadcast on every store/remove and answered on request) |
+| Fill meter | Drawn from the synced contents, so it matches on every peer |
 | Storage filter | ONI Together `TreeFilterable` tag sync → `BuildingConfigPacket` → `StorageFilterHandler` |
 | Rename (`UserNameable`) | Host-confirmed `HaulingPointRenamePacket`, addressed by cell and previous name |
 
@@ -249,7 +256,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 5. **Unknown session role:** if ONI Together reports neither host nor client (API drift), the peer is treated as a client and one `[MoveThisHere/MP]` warning is logged. On a host this disables Auto-Drop and removal for that session.
 6. **`Lookup failed` log lines are ONI Together's, not this mod's:** in a session ONI Together periodically logs `[Registry] Lookup failed ... NetId ... not found` for network ids that exist on one peer only (entity spawn / net-id reconciliation gaps). Hauling points are not among them: a marker's NetId is deterministic (cell + prefab + object layer), removal unregisters it, and this mod's cell + name despawn packet removes the client copy. Running the same session with this mod disabled reproduces the same ids and rate, so treat the lines as log noise; they do not indicate a marker that went missing on the other peer.
 7. **`Target is null on SliderPatch->ShouldRoundValue` log lines are ONI Together's:** its single-slider hook is installed for every building panel and is never removed, so a hook whose marker was deleted logs this line the next time any slider is released. The capacity value is not affected, and hauling points no longer send that generic slider packet at all.
-8. **Stored contents are per-peer:** a marker only shows what was stored on that peer. Items a client stores stay local and are lost when the marker is removed or the client hard-syncs; a host's stored items do not appear on clients until a manual hard sync, which then replaces the clients' contents with the host's. The fill meter and Auto-Drop therefore count host-side contents only, and removal drops only the host's items. Verified 2026-12-07 (MEMORY §7.3).
+8. **Stored contents are host-authoritative:** a client's contents are replaced by the host's snapshot when it joins and after any local store (duplicants run on the host, so a client cannot author contents). A manual hard sync produces the same result. ONI Together's per-item `StorageItemPacket` is ignored for hauling points; the mod's `HaulingPointStoragePacket` owns them. Verified 2026-12-07 (MEMORY §7.3).
 
 ### In-game test plan
 
@@ -270,7 +277,7 @@ Run with a host and one or two clients (two or three machines):
 - [x] Move the same marker's slider on host and client within 0.2 seconds → every peer converges on the same value. (Verified 2026-12-07: host and client edits 47 ms apart; both converged on the client's 8100 kg.)
 - [x] Host fills a marker with Auto-Drop on → disappears on both when full. (Verified 2026-12-07: client enabled Auto-Drop, host stored 9000 kg in an 8100 kg marker → gone on both.)
 - [ ] Save + reload on the host, client rejoins → settings survive.
-- [ ] Host stores items in a marker → every client shows the same contents. (Currently fails: known limitation 8. A manual hard sync repairs the host → client direction.)
+- [x] Host stores items in a marker → every client shows the same contents. (Verified 2026-12-07: 500 kg SandStone appeared on the client within a second; a fresh client got it on rejoin through the contents request; a solid and a liquid both synced.)
 - [ ] Repeat with ONI Together **not** installed (single player) → no behaviour change, no log spam.
 
 ## License

@@ -188,6 +188,101 @@ namespace MoveThisHere.Multiplayer
 			}
 		}
 
+		/// <summary>Client: ask the host what this marker holds right now.</summary>
+		public static void RequestStorage(HaulingPoint point)
+		{
+			if (!MP.InSession || MP.Role != SessionRole.Client || point == null) return;
+
+			var packet = new HaulingPointStoragePacket
+			{
+				Cell = Grid.PosToCell(point),
+				Key = NameOf(point),
+				Request = true,
+				Sender = MP.LocalId,
+			};
+
+			try { PacketSenderAPI.SendToHost(packet, PacketSendMode.Reliable); }
+			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] RequestStorage failed: " + e); }
+		}
+
+		/// <summary>Host: broadcast the contents of one marker (the whole set, not one item).</summary>
+		public static void SendStorage(HaulingPoint point)
+		{
+			if (!MP.InSession || MP.Role != SessionRole.Host || point == null) return;
+
+			var packet = new HaulingPointStoragePacket
+			{
+				Cell = Grid.PosToCell(point),
+				Key = NameOf(point),
+				Request = false,
+				Sender = MP.LocalId,
+			};
+			StorageContents.Capture(point, packet);
+
+			try { PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable); }
+			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] SendStorage failed: " + e); }
+		}
+
+		public static void ApplyStorage(HaulingPointStoragePacket packet)
+		{
+			if (!MP.InSession) return;
+
+			var point = FindForStorage(packet.Cell, packet.Key);
+			if (point == null) return;
+
+			if (packet.Request)
+			{
+				// Only the host answers a contents request.
+				if (MP.Role == SessionRole.Host) SendStorage(point);
+				return;
+			}
+
+			// The host is the writer; a broadcast that loops back must not clear it.
+			if (MP.Role == SessionRole.Host) return;
+
+			StorageContents.Replace(point, packet.Items);
+			ConfirmStorage(packet.Cell, NameOf(point));
+		}
+
+		/// <summary>Markers whose contents are known to match the host.</summary>
+		private static readonly HashSet<(int Cell, string Key)> ConfirmedStorage =
+			new HashSet<(int Cell, string Key)>();
+
+		internal static void ConfirmStorage(int cell, string key) => ConfirmedStorage.Add((cell, key));
+
+		internal static bool IsStorageConfirmed(int cell, string key) => ConfirmedStorage.Contains((cell, key));
+
+		internal static void ClearConfirmedStorage() => ConfirmedStorage.Clear();
+
+		/// <summary>Drop confirmations for markers that no longer exist on this peer.</summary>
+		internal static void PruneConfirmedStorage(HashSet<(int Cell, string Key)> present)
+		{
+			var stale = new List<(int Cell, string Key)>();
+			foreach (var known in ConfirmedStorage)
+				if (!present.Contains(known)) stale.Add(known);
+			foreach (var key in stale) ConfirmedStorage.Remove(key);
+		}
+
+		/// <summary>
+		/// Cell + name, falling back to the only marker on the cell: default names are
+		/// assigned locally, so a fresh client can still disagree with the host about a
+		/// stacked marker's name. An ambiguous stack requires the names to match.
+		/// </summary>
+		private static HaulingPoint FindForStorage(int cell, string key)
+		{
+			var point = Find(cell, key, out bool cellHasPoint, out _);
+			if (point != null || !cellHasPoint) return point;
+
+			HaulingPoint single = null;
+			foreach (var candidate in UnityEngine.Object.FindObjectsOfType<HaulingPoint>())
+			{
+				if (candidate == null || Grid.PosToCell(candidate) != cell) continue;
+				if (single != null) return null;
+				single = candidate;
+			}
+			return single;
+		}
+
 		/// <summary>Client side: ask the host to remove it, do nothing locally yet.</summary>
 		public static void RequestDespawn(HaulingPoint point)
 		{

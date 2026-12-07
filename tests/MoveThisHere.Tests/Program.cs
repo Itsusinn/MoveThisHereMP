@@ -41,12 +41,29 @@ Run("Rename request carries both names", () => CheckPacket(
     "06 00 00 00 02 23 32 03 42 6F 78 01",
     packet => (packet.Cell, packet.Key, packet.Name, packet.Request)));
 
+Run("Storage broadcast carries prefab, mass and temperature", () => CheckPacket(
+    new HaulingPointStoragePacket
+    {
+        Cell = 7, Key = "A", Sender = 5,
+        Items = { new HaulingPointStoragePacket.Item { Prefab = "SandStone", Mass = 2.5f, Temperature = 300f } },
+    },
+    "07 00 00 00 01 41 00 05 00 00 00 00 00 00 00 01 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 00 00 20 40 00 00 96 43",
+    packet => (packet.Cell, packet.Key ?? "", packet.Request, packet.Sender, DescribeItems(packet))));
+
+Run("Storage request has no items", () => CheckPacket(
+    new HaulingPointStoragePacket { Cell = 2, Key = null, Request = true },
+    "02 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00",
+    packet => (packet.Cell, packet.Key ?? "", packet.Request, packet.Sender, DescribeItems(packet))));
+
 static void Run(string name, Action test)
 {
     Console.WriteLine($"Checking {name}");
     test();
     Console.WriteLine($"PASS {name}");
 }
+
+static string DescribeItems(HaulingPointStoragePacket packet) =>
+    string.Join(";", packet.Items.Select(item => item.Prefab + "/" + item.Mass + "/" + item.Temperature));
 
 static void CheckPacket<TPacket, TFields>(TPacket packet, string expectedHex, Func<TPacket, TFields> fields)
     where TPacket : IPacket, new()

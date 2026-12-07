@@ -43,7 +43,7 @@
 | `mods.json` | `Documents\Klei\OxygenNotIncluded\mods\mods.json` |
 | 云存档 | `Documents\Klei\OxygenNotIncluded\cloud_save_files\76561198281338889\<colony>\<colony>.sav` |
 
-版本（2026-12-07 验证；游戏或上游更新后要重核）：ONI `U60-766087-SCRPAN`；ONI Together `0.8.1_1-alpha`；MoveThisHere `2.0.2`。
+版本（2026-12-07 验证；游戏或上游更新后要重核）：ONI `U60-766087-SCRPAN`；ONI Together `0.8.1_1-alpha`；MoveThisHere `2.1.0`。
 双实例共享同一个 Steam 模拟账号（`76561198281338889` 由测试环境伪造），所以 Steam 大厅不可用，联机统一走 **LAN 127.0.0.1:8080**（文件传输 8081）。
 
 junction 不存在时：`cmd /c mklink /J C:\Games\ONI2 "<game>"`；`scripts/launch-two-instances.ps1` 会自动建（`-RecreateJunction` 重建）。
@@ -183,7 +183,7 @@ Compare-Object $a $b -Property cell,name,capacity,stored,selfDestruct,spill,allo
 3. **新进程会从头重放已有命令文件**（`_consumed` 从 0 开始）。重启前换一个新的 TestRoot，或清空命令文件。
 4. 本机会话会拦仓库里的未签名脚本（报 `未对文件进行数字签名`）：用 `powershell -NoProfile -ExecutionPolicy Bypass -File <script>`；这种调用下多命令写成一个 `-Send "a; b"` 字符串（`-File` 会把数组用逗号拼成一个参数）。
 5. 普通 `hp build` 先 `PlanScreen.CopyBuildingOrder` 再 `Activate` + `TryBuild`；少了前者 `TryBuild` 会在建好对象后抛异常（`drag` 复用已激活的工具，见 13）。返回时对象还没 `OnSpawn`（name/netId 为空、cap=Infinity），等约 0.5 s 再 `list`。`TryBuild`、`buildingOrientation`、`lastDragCell` 都是 private，必须用 `AccessTools.Method` + `Traverse`：本模组编译时用的是**未 publicize** 的游戏程序集，ONI Together 能直接调是因为它用 publicized 引用。
-6. `hp fill` 用 `Element.substance.SpawnResource(...)` + `Storage.Store(...)`（复制人交货路径，才会触发上游 `StorageStorePatch`）。**存量在会话里不跨端**，两端各存各的（§7.3）；客户端常收到 `[StoreItemPacket] ... queued pending removal` 而显示 0，只有 `hardsync` 能按主机修，测试时以主机为准。
+6. `hp fill` 用 `Element.substance.SpawnResource(...)` + `Storage.Store(...)`（复制人交货路径）。存量现在由主机按快照广播（§7.3、§3.9）：在客户机 fill 只会被主机的快照覆盖，测试时以主机为准。
 7. 只 unpause 主机会在约 2 s 内被处于暂停的客户端重新暂停；要跑模拟就 unpause 客户端（§4.7）。
 8. **日志时间戳是 UTC**，`mth_results.txt` 是本地时间（UTC+8）：`22:42:45` 对应日志 `14:42:45`。
 9. 加入客户端时主机会立刻保存（见 §2「加入客户端会让主机立刻保存」），本轮改动会写进存档，别忘还原。
@@ -251,6 +251,21 @@ hp dump final                                         # 两端 diff .points
 ```
 
 收尾：杀进程 → 还原 colony（22 个文件、`夹层.sav` 1463117 字节 @ 22:27:11）与 `mods.json`（与本轮备份一致），本地 DLL 也还原成测试前那版（21:32 构建）。
+
+### 3.9 存量同步实测（2026-12-07 晚，修 §7.3 之后）
+
+环境同 §3.8；TestRoot `%TEMP%\mth_now_12`，新包 `HaulingPointStoragePacket`，`mod_info.yaml` 2.1.0。
+
+| 场景 | 结果 |
+|---|---|
+| 主机 `hp build 144496` + `hp fill ... SandStone 500` | 客户端 1 s 内 `stored=500`、`items=[SandStone/500]` |
+| 客户端再 `hp fill ... Copper 300` | 客户端瞬时 800，2 s 后回到 500（主机快照覆盖），主机始终 500 |
+| 客户端 `quit`，手动起第二个客户端加入 | 未发生任何 store，`hp list` 直接 500：ticker 请求 + 主机应答补到存量；加入时主机 `Saved to ...`（15:38:31） |
+| 主机再填 SandStone 100 + Water 50 | 两端 `stored=150`，`items` 都是 `SandStone/100`、`Water/50` |
+| 客户端已确认存量后再由主机 fill 700 | 主机 fill 结果 23:41:59.077，客户端 23:41:59.227 已是 `stored=800`：`Storage.Store` 的 postfix 立即广播，不依赖 ticker |
+| 客户端拆掉带 500 kg 的点 | 两端消失；主机该格出现掉落的 `SandStone/500`；客户端 0 条 `StoreItemPacket ... queued pending removal`，无 `[MoveThisHere/MP]` 警告 |
+
+收尾：杀进程 → 还原 colony（22 个文件，`夹层.sav` 1463117 字节 @ 22:27:11）与 `mods.json`，本地 DLL 还原成备份版本。
 
 ---
 
@@ -482,9 +497,9 @@ $probe = "_tools\probe\bin\Release\net8.0\probe.dll"; $dotnet = "_tools\dotnet\d
 
 `ONI_Together.dll` 的 IL 里带源码路径，可直接对到 checkout：`ONI_Together/Patches/World/SideScreen/SliderPatches.cs`（发送侧）、`Networking/Packets/World/Handlers/BuildingConfigHandlerRegistry.cs` 与 `SliderControlHandler.cs`（接收侧）、`Patches/World/SideScreen/SideScreenSyncHelper.cs`。DLL 只用来确认线上装的是哪个版本（`_tools/upstream` 是旧的部分拷贝，别再拿它当依据）。
 
-### 7.3 掉落物与 storage 时序（已知限制）
+### 7.3 掉落物与 storage 时序（存量已改为主机广播）
 
-- 主机 `hp fill`（`Storage.Store`）后，客户端日志出现 `[StoreItemPacket] Pickupable NetId ... not yet registered; queued pending removal`，客户端 `stored` 仍为 0：上游把 storage 包发在 spawn 包之前。
+- 修复前：主机 `hp fill`（`Storage.Store`）后，客户端日志出现 `[StoreItemPacket] Pickupable NetId ... not yet registered; queued pending removal`，客户端 `stored` 仍为 0：上游把 storage 包发在 spawn 包之前。
 - 掉落物在客户端的生成也有同类时序问题（README 已知限制 #1）；本轮客户端出现过 11 条 `queued pending removal`（`StoreItemPacket` / `GroundItemPickedUpPacket`），与掉落物未生成有关；它是一次性入队，与 §7.1 的周期查询不是同一条链路。
 
 2026-12-07 23:28–23:29 定向验证（`mth_now_11`，主机 + 1 客户端，cell 144496 新建搬运点）：
@@ -495,7 +510,15 @@ $probe = "_tools\probe\bin\Release\net8.0\probe.dll"; $dotnet = "_tools\dotnet\d
 
 **结论**：存量（stored contents）在会话里**不跨端**，两端各存各的；只有手动 hard sync 能修，且以主机为准。`StorageItemPacket` 不是可靠的存量同步机制。
 
-**处理**：README 已知限制 8 + 测试计划新增一项；修复方案见 PLAN 的 `P1 存量同步`（本模组包或在选中/加入时按 host 重同步）。测试时存量以主机为准。
+**修复（2026-12-07）**：新增本模组的 `HaulingPointStoragePacket`（cell + name + 物品列表，host 权威，`version` 升到 2.1.0）：
+
+- 主机在 `Storage.Store` / `Storage.Remove` 的 postfix 里对搬运点 storage 发全量快照；
+- 客户端收到后清空本地 storage（不落地）并按快照重建物品；
+- 客户端的 `StorageSync` ticker 每 2 s 对「未确认」的搬运点发一次 `Request=true`，主机应答，所以晚加入的客户端也能补到存量；
+- 客户端本地 store（只有 harness 能做到）会触发一次请求，随后被主机快照覆盖；
+- 客户端跳过搬运点的上游 `StorageItemPacket`（`UpstreamStoragePatch`），既避免重复加物品，也不再产生 `queued pending removal` 噪音。
+
+双实例复测（`mth_now_12`，细节见 §3.9）：主机 fill 500 后客户端 1 s 内就是 500；客户端 fill 300 被主机覆盖回 500；第二个客户端重新加入后直接显示 500；SandStone 100 + Water 50 双物品两端一致；拆除后主机在该格掉落 SandStone 500。
 
 ### 7.4 拆除广播：同格两个搬运点会误删幸存者（已修）
 
