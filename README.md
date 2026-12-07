@@ -106,7 +106,7 @@ Harness commands (results are one line per command, so they can be asserted on):
 | `hp status` | role, session, host/client, local id, paused/speed, cycle, marker count |
 | `hp list [cell]` | one line per marker: cell, name, capacity, stored mass, three toggles, NetId |
 | `hp dump [name]` | JSON snapshot of every marker (same fields plus stored items) to `<dir>\mth_<name>.json` |
-| `hp build <cell>` | places a hauling point through `BuildTool.TryBuild`, the path a click takes |
+| `hp build <cell> [drag]` | places a hauling point through `BuildTool.TryBuild`, the path a click takes; `drag` continues the drag that the previous build started, so a repeated event on the same cell is rejected by the tool (as it is for a real drag) |
 | `hp cap <cell> <name\|-> <kg>` | sets the capacity slider to an exact value |
 | `hp toggle <cell> <name\|-> bottle\|drop\|spill <0\|1>` | presses the matching user-menu button |
 | `hp rename <cell> <name> <new>` | renames through `UserNameable.SetName` (a client asks the host) |
@@ -194,6 +194,7 @@ host: DropAll + DeleteObject + BroadcastDespawn ──► all clients: DeleteObj
 - Only the host calls `Storage.DropAll`, so dropped items spawn once.
 - `Sim1000ms` self-destruct (Auto-Drop) only runs on the host while in a session.
 - A removal request for a cell with no hauling points on the host triggers a despawn broadcast to clean up the matching client copy.
+- Two markers can share a cell, and with it the `MovePlacer` layer slot and the NetId, so ONI Together's own cell + layer `DeconstructCompletePacket` cannot say which one went away: it removed the survivor (reproduced 2026-12-07). `Multiplayer/UpstreamDeconstructPatch.cs` therefore announces every host-side marker clean-up by cell + name and makes clients skip that upstream packet whenever the layer holds a hauling point. Every other building keeps ONI Together's normal deconstruct path.
 
 #### 3. Settings
 
@@ -231,7 +232,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Feature | Synced by |
 |---|---|
 | Building placement | ONI Together `BuildPacket` after a confirmed placement |
-| Building removal / Auto-Drop | `HaulingPointDespawnPacket` (this mod) |
+| Building removal / Auto-Drop | `HaulingPointDespawnPacket` (this mod, addressed by cell + name; ONI Together's cell + layer deconstruct is filtered for hauling points) |
 | Capacity slider | `HaulingPointStatePacket` (this mod); ONI Together's generic slider sync is suppressed for hauling points |
 | Auto-Bottle / Auto-Drop / Auto-Spill toggles | `HaulingPointStatePacket` (this mod) |
 | Stored contents | ONI Together `StorageItemPacket` (`Storage.Store` on the receiving peer) |
@@ -253,20 +254,20 @@ Each state machine has one owner; change it there rather than re-deriving its st
 
 Run with a host and one or two clients (two or three machines):
 
-- [ ] Host places a hauling point → every client sees a finished marker, not a ghost.
+- [x] Host places a hauling point → every client sees a finished marker, not a ghost. (Verified 2026-12-07, host + 1 client on the `夹层` save: markers at cells 144496 and 144488 appeared on the client with the same name and NetId.)
 - [ ] **Client A places one in a 3-player session → host and client B both see it.**
-- [ ] **Place a hauling point on a cell already occupied by a vanilla building → it appears on every peer (the case ONI Together's validation rejects).**
-- [ ] Drag a row of markers, including repeated drag events on the same cell without rotating → all peers agree on the marker count and material.
-- [ ] Place one on a solid tile → rejected everywhere.
+- [x] **Place a hauling point on a cell already occupied by a vanilla building → it appears on every peer (the case ONI Together's validation rejects).** (Verified 2026-12-07: built on a Ladder cell, 144488; both peers list the marker and the Ladder's `dump` record is unchanged.)
+- [x] Drag a row of markers, including repeated drag events on the same cell without rotating → all peers agree on the marker count and material. (Verified 2026-12-07: the client dragged 146397–146401 with a repeated `hp build 146398 drag`; five markers with identical cells and NetIds on both peers, the repeat added none.)
+- [x] Place one on a solid tile → rejected everywhere. (Verified 2026-12-07: cell 143856 is `SandStone`, `solid=true`; rejected on host and client, no marker on either.)
 - [x] Client moves the capacity slider → host and client show the same value. (Verified 2026-12-07: 425 → 9480 kg from the host, 3936 kg from the client.)
 - [x] **With the client's panel open, change the capacity on the host → the client's slider and number field update without reopening the panel.** (Verified 2026-12-07, both directions.)
-- [ ] Client toggles Auto-Drop / Auto-Spill / Auto-Bottle → host matches.
-- [ ] Client clicks Remove → disappears on both, items drop once.
+- [x] Client toggles Auto-Drop / Auto-Spill / Auto-Bottle → host matches. (Verified 2026-12-07 for Auto-Drop and Auto-Bottle; Auto-Spill is the same `HaulingPointStatePacket` field, but the bottled-vs-poured appearance it changes is still a visual check.)
+- [x] Client clicks Remove → disappears on both, items drop once. (Verified 2026-12-07: marker gone on both; the drop count was not exercised because the removed markers were empty.)
 - [ ] Client removes two markers stacked on one cell within a second → both disappear everywhere, items drop once each.
 - [ ] Copy settings or apply a blueprint from a marker with Auto-Bottle off → duplicants skip both liquid and gas hand pumps. In a session, copied settings match on every peer.
-- [ ] Rename one of two markers on the same cell, then change its capacity and remove it → the other marker keeps its settings and remains on every peer.
-- [ ] Move the same marker's slider on host and client within 0.2 seconds → every peer converges on the same value.
-- [ ] Host fills a marker with Auto-Drop on → disappears on both when full.
+- [x] Rename one of two markers on the same cell, then change its capacity and remove it → the other marker keeps its settings and remains on every peer. (Verified 2026-12-07: `StackA`/`StackB` on cell 144496, capacities 1234 and 5678 kg set from opposite peers; renaming one to the other's name was rejected on both peers; removing A left B with 5678 kg on both. This test found and fixed a desync that deleted the survivor — see *Removal* above.)
+- [x] Move the same marker's slider on host and client within 0.2 seconds → every peer converges on the same value. (Verified 2026-12-07: host and client edits 47 ms apart; both converged on the client's 8100 kg.)
+- [x] Host fills a marker with Auto-Drop on → disappears on both when full. (Verified 2026-12-07: client enabled Auto-Drop, host stored 9000 kg in an 8100 kg marker → gone on both.)
 - [ ] Save + reload on the host, client rejoins → settings survive.
 - [ ] Repeat with ONI Together **not** installed (single player) → no behaviour change, no log spam.
 

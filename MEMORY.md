@@ -129,7 +129,7 @@ cmd /c mklink /J "<worktree>\_tools\dotnet" "C:\Workspace\Code\MoveThisHere\_too
 MoveThisHere（`hp` / `mth` 前缀可省；`<name|->` 的 `-` 表示「该格唯一那个」，有歧义会报错）：
 
 ```
-status | list [cell] | dump [name] | build <cell>
+status | list [cell] | dump [name] | build <cell> [drag]
 cap <cell> <name|-> <kg>
 toggle <cell> <name|-> bottle|drop|spill <0|1>
 rename <cell> <name> <new>
@@ -170,6 +170,10 @@ Compare-Object $a $b -Property cell,name,capacity,stored,selfDestruct,spill,allo
 10. `NetworkIdentity.NetId` 是 public **field** 不是 property；harness 用反射读，没装 ONI Together 时为 0。
 11. `System.DateTime.Now` 要写全名：ONI 程序集里有同名全局类型把 `System.DateTime` 遮住。
 
+12. `powershell -File harness.ps1 -Send 'hp rename 144496 "搬运点 #1" StackA'` 会失败：内层双引号在原生参数解析时被吃掉，PowerShell 报 `positional parameter cannot be found`。带名字的命令直接往 `<root>\<instance>\mth_commands.txt` 追加 UTF-8 行、再轮询 `mth_results.txt`（本次实测的临时 `mth_lib.ps1` 就这两步），或者在同一 pwsh 里 dot-invoke 脚本。
+
+13. `hp build <cell> drag` 才是「同一次拖拽的下一个事件」：普通 `hp build` 会 `Activate` 工具并把 `lastDragCell` 清成 -1，连续两次就是两次独立点击、会叠出第二个搬运点。`drag` 不重新 Activate，`TryBuild` 自己按 `cell == lastDragCell` 拒绝同格重复事件。
+
 ### 3.6 首次脚本实测（2026-12-07）
 
 环境：ONI `U60-766087-SCRPAN` + ONI Together 0.8.1（Workshop 3630759126）+ 本轮 `dist` 构建，存档 `夹层`（Cycle 12，4 个已有搬运点）。
@@ -188,6 +192,44 @@ Compare-Object $a $b -Property cell,name,capacity,stored,selfDestruct,spill,allo
 - 放置 / 拆除动画，Auto-Spill 的装瓶 vs 倾泻外观。
 - Chat 窗口、`Shift+F1` 网络统计、「模组差异」弹窗。
 - 掉落物在客户端出现的**时机**（README 已知限制 #1）。
+
+### 3.8 验收补测（2026-12-07 晚）
+
+环境：ONI `U60-766087-SCRPAN` + ONI Together 0.8.1 + 本轮 `dist` 构建，存档 `夹层`（Cycle 12，4 个搬运点），主机 + 1 客户端，LAN 8080。TestRoot `%TEMP%\mth_now_8`（同格/容量/同名/实心/0.2 s/占位格/Auto-Drop）和 `mth_now_9`（拖一排、单点拆除复测）。两次都是新 root，避免 §3.5.3 的命令重放。
+
+结果（全部脚本断言，细节见 README *In-game test plan* 的勾选行）：
+
+| 项 | 动作 | 结果 |
+|---|---|---|
+| 同格堆叠 | 主机在 144496 连放两个，改名 `StackA`/`StackB`，客户端设 A=1234、主机设 B=5678 | 两端逐字段一致；拆除 A 后 B 带 5678 留在两端（修复后，见 §7.4） |
+| 同格同名 | 客户端把 `StackC` 改名为 `StackB`；主机同样尝试 | 两次 `rename => requested="StackB" now="StackC"`，两端名字不变 |
+| 实心格 | 143856（`SandStone`，`solid=true`）主机、客户端各建一次 | 两端都是 `nothing placed (invalid location?)`，两端无搬运点 |
+| 0.2 s 并发 | 同一瞬时给两端追加 `hp cap 144496 StackB 9100/8100` | 两条结果时间戳相距 47 ms；两端最终都是 8100 |
+| 拖一排 | 客户端 `hp build 146397`，然后 146398/146399/146400/146401 用 `drag`，146398 上重复一次 `drag` | 5 个点、逐格一致、重复事件 `nothing placed`；两端 `points=9` |
+| 占位格 | 主机建在 144488（该格有 `Ladder`） | 两端都出现搬运点，`dump` 里 Ladder 仍在（Building 层） |
+| Auto-Drop | 客户端 `toggle drop 1`，主机 `fill 9000`（上限 8100） | 两端同时消失，`points` 11→10 |
+| 单点拆除 | 客户端拆 146399、主机拆 146400 | 两端各自消失，`points` 剩 7，两端一致 |
+
+最终 `hp dump final` 的 `.points` 用 `Compare-Object -Property cell,name,capacity,stored,selfDestruct,spill,allowBottle,netId` 比较：无差异；两端日志无 `[MoveThisHere/MP]` 警告和异常。
+
+可重复命令序列（带名字的参数要绕开 `-File` 的引号解析，见 §3.5.12）：
+
+```powershell
+# 起点：两端 session=True、已 unpause（先 client 后 host，否则主机被重新暂停）
+hp build 144496 ; hp build 144496                     # 同格叠两个
+hp rename 144496 "搬运点 #1" StackA ; hp rename 144496 "搬运点 #2" StackB
+# 客户端 hp cap 144496 StackA 1234；主机 hp cap 144496 StackB 5678
+# 客户端 hp rename 144496 StackC StackB                # 同名，应被拒绝
+# 客户端 hp remove 144496 StackA                       # 只删 A
+hp build 146397                                       # 新一轮拖拽的第一格
+hp build 146398 drag ; hp build 146398 drag           # 同格重复事件：第二次被 TryBuild 拒绝
+hp build 146399 drag ; hp build 146400 drag ; hp build 146401 drag
+hp build 143856                                       # 实心格：两端各试一次
+# 0.2 s 并发：同一瞬间给 host/client 的 mth_commands.txt 各追加一条 hp cap
+hp dump final                                         # 两端 diff .points
+```
+
+收尾：杀进程 → 还原 colony（22 个文件、`夹层.sav` 1463117 字节 @ 22:27:11）与 `mods.json`（与本轮备份一致），本地 DLL 也还原成测试前那版（21:32 构建）。
 
 ---
 
@@ -425,6 +467,27 @@ $probe = "_tools\probe\bin\Release\net8.0\probe.dll"; $dotnet = "_tools\dotnet\d
 - 掉落物在客户端的生成也有同类时序问题（README 已知限制 #1）；本轮客户端出现过 11 条 `queued pending removal`（`StoreItemPacket` / `GroundItemPickedUpPacket`），与掉落物未生成有关；它是一次性入队，与 §7.1 的周期查询不是同一条链路。
 
 **处理**：不改，测试时存量以主机为准。
+
+### 7.4 拆除广播：同格两个搬运点会误删幸存者（已修）
+
+**结论**：ONI Together 的拆除广播按「格子 + 层」寻址，同格叠放的两个搬运点共用 `MovePlacer`（44）槽和 NetId，所以主机删掉其中一个时客户端会把**槽里那个**删掉（通常是后建的幸存者），与模组按「格子 + 名字」发的 `HaulingPointDespawnPacket` 叠加后两个都没了。
+
+复现（2026-12-07，修复前）：主机 144496 叠两个（`StackA`/`StackB`），客户端 `hp remove 144496 StackA` → 主机只剩 `StackB`，客户端 `hp list 144496` 变成 `no hauling point`；客户端日志 `[DeconstructCompletePacket] Removing destroyed building at cell 144496 on objectlayer 44 on client.`（拆除后约 0.09 s）。单点时该广播与模组包指向同一个对象，所以没暴露。
+
+机制：`BuildingComplete.OnCleanUp` 的 ONI Together prefix（`Patches/World/Buildings/BuildingComplete_Patches.cs`）发 `DeconstructCompletePacket{Cell, ObjectLayer}`；接收端 `OnDispatched` 直接取 `Grid.Objects[Cell, ObjectLayer]` 然后 `DeleteObject()`，不知道同格还有第二个。
+
+踩过的两个坑：
+
+1. 在 `HostDeconstructAndBroadcast` 里用「删除前设标志、删除后复位」没用：`DeleteObject()` → Unity 的 `Destroy` 延迟到帧末，`OnCleanUp` 运行时标志已经复位。
+2. 给 ONI Together 那个 `Prefix` 方法本身打补丁也没用：它作为 Harmony patch 方法被调用，detour 不生效（加了日志一次都没打）。要打的是原版 `BuildingComplete.OnCleanUp`（`protected`，只能用 `AccessTools.Method(type, "OnCleanUp")` 字符串重载）。
+
+**处理**（`MoveThisHere/Multiplayer/UpstreamDeconstructPatch.cs`，在 `OnAllModsLoaded` 里安装）：
+
+- 主机：给原版 `BuildingComplete.OnCleanUp` 加 prefix，凡是搬运点就按「格子 + 名字」发一次 despawn（任何删除路径都覆盖：Remove 按钮、Auto-Drop、sandbox）；`Game.IsQuitting()` / 不在会话时跳过。
+- 客户端：给 `DeconstructCompletePacket.OnDispatched` 加 prefix，`ObjectLayer == MovePlacer` 且该槽里是 `HaulingPoint` 时跳过上游包；非搬运点或别的层照旧走上游。
+- `HaulingPointDespawnPacket` 仍由 `HostDeconstructAndBroadcast` 发一次，与主机 prefix 的那次重复，客户端第二次找不到目标直接返回，无副作用。
+
+修复后复测：客户端拆 `StackA` → 两端都只剩 `StackB`（5678 kg），客户端不再出现 `DeconstructCompletePacket` 的 apply 日志；主机拆 `StackC`、单点拆除两端各一次也都正常。
 
 ---
 
