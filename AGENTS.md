@@ -64,6 +64,14 @@ Definition of done for a change:
 1. `build.cmd -Configuration Release -Test` exits 0.
 2. README.md is updated when behaviour or sync coverage changed; PLAN.md status is current; MEMORY.md gets anything newly reproduced in game.
 3. Any in-game check is named: which README test-plan items you ran and the harness commands used (see below). Placement, removal and live sync cannot be proven by the unit tests.
+4. A test that finds a bug is not done until the bug is fixed (with a unit test where the logic is testable) or filed as a PLAN item. Do not tick the README box and leave the defect unfiled.
+
+### Where evidence goes
+
+- **README.md** — the verdict only: a checked test-plan line with the date and one parenthetical on how it was verified. No coordinates, no raw output.
+- **MEMORY.md** — the durable detail: a dated `§3.x` entry with environment, the repeatable command sequence, a results table and how the world was restored. Only facts reproduced in game; correct the entry when a later run contradicts it.
+- **PLAN.md** — status plus a link (`MEMORY §3.8`); never a second copy of the evidence.
+- **Commit message** — what changed and why. Evidence lives in the docs, not in the commit body.
 
 ## In-game testing (two instances on one PC)
 
@@ -83,6 +91,11 @@ Constraints that still bite, whatever path you use:
 - Each instance needs its own `-logFile`; `Player.log` is shared and overwritten. Log timestamps are UTC, harness result lines are local time.
 - Cancel any Mod Updater offer to reinstall MoveThisHere: it overwrites the locally built DLL in `mods/Steam/3851614451`.
 - The host runs the simulation, but pause is synced: a paused client re-pauses the host within about two seconds, so unpause the client (or both) to resume.
+- Run one launch at a time. A `launch-two-instances.ps1` call still waiting for `Game Server started` starts its client even after you kill the host, and that stray client produces the "instance already running" dialog. Kill the background job as well as the processes, count `Get-Process OxygenNotIncluded` (must be 0) before the next launch, and use a fresh `-TestRoot` per run (the harnesses replay an existing command file from the start).
+- Rebuild before a re-test, then check that `dist/MoveThisHere/MoveThisHere.dll` has a new timestamp: an unchanged DLL means you are about to test the previous build. Restore the colony folder from the backup between runs; joining the first client already saved the host once.
+- Quoted names do not survive `powershell -File ... -Send 'hp rename 1 "搬运点 #1" X'` (the native argument parser eats the inner quotes). Append the line to `<root>\<instance>\mth_commands.txt` yourself or dot-invoke the script from a Bypass session; MEMORY §3.5.12 has the working recipe.
+- `hp build <cell> drag` continues the previous drag, so a repeated event on one cell is rejected by `BuildTool.TryBuild`. A plain `hp build` re-activates the tool, resets the drag cell and legitimately places a second marker.
+- After adding or changing a runtime patch, grep the instance log for its `[MoveThisHere/MP] ... installed` line before trusting a test result: a patch that failed to install leaves the old behaviour in place.
 
 ## Code rules
 
@@ -90,6 +103,9 @@ Constraints that still bite, whatever path you use:
 - Single player must behave exactly like the original mod. Gate every multiplayer path on `MP.Present` / `MP.InSession` / `MP.IsHost` (see `Multiplayer/MP.cs`), and never let ONI Together being absent throw or spam the log.
 - Code that touches ONI Together types must survive API drift: resolve its internal types by name, wrap calls in try/catch, log a `[MoveThisHere/MP]` warning and fall back rather than crash. Read the real types in `Oxygen_Not_Included_Together/` before relying on a name or signature.
 - Multiplayer integration is wired up in `MoveThisHere_Patch.OnAllModsLoaded` (packet auto-registration plus `BuildPacketPatch`, the BuildTool postfix, `HaulingPointRenamePatch` and `HaulingPointSliderPatch`). New dynamic patches belong there, not in static `[HarmonyPatch]` attributes against ONI Together types.
+- Never patch another mod's Harmony patch method: a detour installed on it did not run (confirmed against ONI Together's `BuildingComplete.OnCleanUp` prefix). Patch the vanilla method or the packet's `OnDispatched` instead, and state in the comment which upstream assumption the patch depends on; MEMORY §7.4 is the worked example.
+- `DeleteObject()` destroys through Unity's deferred `Destroy`, so `OnCleanUp` runs at the end of the frame. Never guard a removal with a flag scoped around the delete call; mark the object or announce the removal before deleting.
+- A runtime patch should log one `[MoveThisHere/MP] ... installed` line on success and a warning naming the missing target on failure. It must fall back to ONI Together's own behaviour, and the log line is what lets an in-game test prove the patch is live.
 - Packets are duck-typed classes with `Serialize` / `Deserialize` / `OnDispatched`, registered via `PacketRegistryAPI.AutoRegisterAll`. Changing a packet's fields or order breaks compatibility with peers running another build; keep the packet compatibility test passing and bump `version` in `MoveThisHere/ModAssets/mod_info.yaml` when the wire format changes.
 - Removal and settings are host-authoritative. Only the host calls `Storage.DropAll` and runs the `Sim1000ms` self-destruct in a session; clients send requests and apply the host's broadcast. Set `MP.Applying` while applying network values so change handlers do not echo them back.
 - Branch on authority with `MP.Role` (`SessionRole.Solo` / `Host` / `Client`, see `Multiplayer/SessionRole.cs`) instead of re-deriving it from `InSession` / `IsHost`. Write a whole settings set through `HaulingPoint.ApplySettings` so the Auto-Bottle fetch filter stays consistent. The *State machines* table in README.md names every state machine and its owner; update it when you add or change one.
@@ -132,6 +148,6 @@ Scope: code changes, configuration files, build scripts and substantially AI-gen
 ## Docs
 
 - README.md is the user-facing document: features, install, build, multiplayer design, sync coverage, limitations, in-game test plan. Keep it in step with behaviour; do not put test coordinates or one-off evidence there.
-- MEMORY.md is operational memory: harness usage, manual fallback, exact coordinates, log lines, NetId math and A/B evidence. Add a finding only once it is reproduced, and correct it when a later test contradicts it.
+- MEMORY.md is operational memory: harness usage, manual fallback, exact coordinates, log lines, NetId math and A/B evidence. Add a finding only once it is reproduced, and correct it when a later test contradicts it. A new test session gets its own dated `§3.x` entry: environment, TestRoot, results table, repeatable command sequence and cleanup check.
 - PLAN.md is the status board. It may link to evidence in MEMORY.md but should not duplicate it.
 - `workshop/desc_en.txt` and `desc_zh.txt` are the English and Chinese Steam Workshop descriptions (BBCode), split per language so each one fits the upload field on its own; paste them into the uploader as-is. They change only when player-visible features change. Steam caps a description at 8000 UTF-8 *bytes*, not characters (`k_cchPublishedDocumentDescriptionMax`), so the Chinese file costs three bytes per character; `build.cmd -Test` fails when either file outgrows that budget. Over the cap, the Workshop page only reports "there was an error saving your title and description", never a length message.

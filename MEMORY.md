@@ -6,11 +6,13 @@
 | 想做的事 | 看哪节 |
 |---|---|
 | 跑一次单/双实例实测 | §3 脚本化实测（首选） |
+| 换过构建/存档后重跑一次 | §3.1.1 一次干净的重跑 |
 | harness 命令、脚本参数、两端 diff | §3（完整参数表在 README 的 *Scripted in-game testing*） |
 | 脚本覆盖不到的 UI / 动画 / 弹窗 | §4 手工兜底 |
 | 判断游戏在不在跑、查关键日志 | §5 日志 |
 | 反推某个 NetId 是不是搬运点 | §6 NetId 数学 |
 | 上游为什么这么行为、已有结论 | §7 已查清的上游行为 |
+| 同格拆除、客户端误删幸存者 | §7.4 |
 | probe、上游源码、PowerShell 坑 | §8 工具链 |
 | 开测前 / 收尾的勾选 | §9 检查清单 |
 
@@ -107,6 +109,24 @@ cmd /c mklink /J "<worktree>\_tools\dotnet" "C:\Workspace\Code\MoveThisHere\_too
 .\scripts\harness.ps1 -TestRoot <root> -Instance host -Tail -TailLines 30
 ```
 
+#### 3.1.1 一次干净的重跑（换构建 / 换存档 / 上一轮失败后）
+
+这套顺序能避开 2026-12-07 实测踩过的两个坑：残留进程撞「实例已运行」、测到的是上一版 DLL。
+
+```powershell
+Get-Process OxygenNotIncluded | Stop-Process -Force   # 残留实例会让下一次启动弹「实例已运行」
+Start-Sleep -Seconds 6
+# 还原 colony（§2 的备份）后再起：加入客户端时主机会立刻保存
+$root = "$env:TEMP\mth_run_$(Get-Date -Format HHmmss)"   # 每次新 root，旧命令不会被重放（§3.5.3）
+cmd /c build.cmd -Configuration Release                  # 只有改过代码才需要
+(Get-Item dist\MoveThisHere\MoveThisHere.dll).LastWriteTime   # 时间戳没变 = 还是上一版（§3.5.15）
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\launch-two-instances.ps1 -SavePath <sav> -TestRoot $root
+```
+
+`launch-two-instances.ps1` 在等 `Game Server started` 时，被杀的如果只是游戏本身，脚本会在超时后照旧拉起客户端——第二次启动就撞「实例已运行」。杀游戏的同一轮里把那个后台作业也停掉（`job_kill` / `Stop-Job`），启动前用 `@(Get-Process OxygenNotIncluded).Count` 确认是 0。
+
+就绪后再按 §3.3 发 `hp status`；两端 `session=True` 之前所有动作都只在单机生效。
+
 ### 3.2 两套 harness 与环境变量
 
 | harness | 变量 | 命令文件 | 结果文件 |
@@ -162,17 +182,18 @@ Compare-Object $a $b -Property cell,name,capacity,stored,selfDestruct,spill,allo
 2. `ONI_TOGETHER_KLEI_ROOT` 在**主菜单**才生效：启动阶段读的仍是真实 profile 的 `mods.json`；测试 profile 要预先播种。
 3. **新进程会从头重放已有命令文件**（`_consumed` 从 0 开始）。重启前换一个新的 TestRoot，或清空命令文件。
 4. 本机会话会拦仓库里的未签名脚本（报 `未对文件进行数字签名`）：用 `powershell -NoProfile -ExecutionPolicy Bypass -File <script>`；这种调用下多命令写成一个 `-Send "a; b"` 字符串（`-File` 会把数组用逗号拼成一个参数）。
-5. `hp build` 先 `PlanScreen.CopyBuildingOrder` 再 `Activate` + `TryBuild`；少了前者 `TryBuild` 会在建好对象后抛异常。返回时对象还没 `OnSpawn`（name/netId 为空、cap=Infinity），等约 0.5 s 再 `list`。`TryBuild`、`buildingOrientation`、`lastDragCell` 都是 private，必须用 `AccessTools.Method` + `Traverse`：本模组编译时用的是**未 publicize** 的游戏程序集，ONI Together 能直接调是因为它用 publicized 引用。
+5. 普通 `hp build` 先 `PlanScreen.CopyBuildingOrder` 再 `Activate` + `TryBuild`；少了前者 `TryBuild` 会在建好对象后抛异常（`drag` 复用已激活的工具，见 13）。返回时对象还没 `OnSpawn`（name/netId 为空、cap=Infinity），等约 0.5 s 再 `list`。`TryBuild`、`buildingOrientation`、`lastDragCell` 都是 private，必须用 `AccessTools.Method` + `Traverse`：本模组编译时用的是**未 publicize** 的游戏程序集，ONI Together 能直接调是因为它用 publicized 引用。
 6. `hp fill` 用 `Element.substance.SpawnResource(...)` + `Storage.Store(...)`（复制人交货路径，才会触发上游 `StorageStorePatch`）。**存量以主机为准**：客户端可能收到 `[StoreItemPacket] ... queued pending removal` 而显示 0（storage 包先于 spawn 包，见 §7.3）。
 7. 只 unpause 主机会在约 2 s 内被处于暂停的客户端重新暂停；要跑模拟就 unpause 客户端（§4.7）。
 8. **日志时间戳是 UTC**，`mth_results.txt` 是本地时间（UTC+8）：`22:42:45` 对应日志 `14:42:45`。
 9. 加入客户端时主机会立刻保存（见 §2「加入客户端会让主机立刻保存」），本轮改动会写进存档，别忘还原。
 10. `NetworkIdentity.NetId` 是 public **field** 不是 property；harness 用反射读，没装 ONI Together 时为 0。
 11. `System.DateTime.Now` 要写全名：ONI 程序集里有同名全局类型把 `System.DateTime` 遮住。
-
-12. `powershell -File harness.ps1 -Send 'hp rename 144496 "搬运点 #1" StackA'` 会失败：内层双引号在原生参数解析时被吃掉，PowerShell 报 `positional parameter cannot be found`。带名字的命令直接往 `<root>\<instance>\mth_commands.txt` 追加 UTF-8 行、再轮询 `mth_results.txt`（本次实测的临时 `mth_lib.ps1` 就这两步），或者在同一 pwsh 里 dot-invoke 脚本。
-
+12. `powershell -File harness.ps1 -Send 'hp rename 144496 "搬运点 #1" StackA'` 会失败：内层双引号在原生参数解析时被吃掉，PowerShell 报 `positional parameter cannot be found`。带名字的命令改成自己写文件：`[System.IO.File]::AppendAllText("$root\client\mth_commands.txt", $line + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))`，再按行数轮询 `mth_results.txt`；在同一 pwsh 里 dot-invoke 脚本也可以。
 13. `hp build <cell> drag` 才是「同一次拖拽的下一个事件」：普通 `hp build` 会 `Activate` 工具并把 `lastDragCell` 清成 -1，连续两次就是两次独立点击、会叠出第二个搬运点。`drag` 不重新 Activate，`TryBuild` 自己按 `cell == lastDragCell` 拒绝同格重复事件。
+14. **「实例已运行」弹窗**通常不是单实例检查的锅，而是上一次 `launch-two-instances.ps1` 作业还活着：它等到 180 s 超时后会再拉起一个客户端（pid 见它的输出）。启动前先 `@(Get-Process OxygenNotIncluded).Count`，应为 0；`<root>\state.json` 只记录脚本自己拉起的那一对，对不上就是有残留。
+15. `build.cmd` 在没有源码变化时是秒级空构建，`dist\MoveThisHere\MoveThisHere.dll` 的时间戳不会变。换代码后重测前先看时间戳或哈希，否则测的是上一版（2026-12-07 为此浪费过一轮）。
+16. `sandbox destroy <cell>` 删不掉搬运点：它作用在 Building 层，搬运点在 `MovePlacer`（44）。目前没有 harness 入口能让主机走「非模组删除路径」，`hp remove` 走的是 `DeconstructableHaulingPoint.OnDeconstruct`。
 
 ### 3.6 首次脚本实测（2026-12-07）
 
@@ -483,7 +504,7 @@ $probe = "_tools\probe\bin\Release\net8.0\probe.dll"; $dotnet = "_tools\dotnet\d
 
 **处理**（`MoveThisHere/Multiplayer/UpstreamDeconstructPatch.cs`，在 `OnAllModsLoaded` 里安装）：
 
-- 主机：给原版 `BuildingComplete.OnCleanUp` 加 prefix，凡是搬运点就按「格子 + 名字」发一次 despawn（任何删除路径都覆盖：Remove 按钮、Auto-Drop、sandbox）；`Game.IsQuitting()` / 不在会话时跳过。
+- 主机：给原版 `BuildingComplete.OnCleanUp` 加 prefix，凡是搬运点就按「格子 + 名字」发一次 despawn；`Game.IsQuitting()` / 不在会话时跳过。设计上覆盖所有 `OnCleanUp` 路径，实测确认的是 Remove 按钮和 Auto-Drop；`sandbox destroy` 打不到 `MovePlacer` 层（§3.5.16），所以「非模组删除路径」仍未实测。
 - 客户端：给 `DeconstructCompletePacket.OnDispatched` 加 prefix，`ObjectLayer == MovePlacer` 且该槽里是 `HaulingPoint` 时跳过上游包；非搬运点或别的层照旧走上游。
 - `HaulingPointDespawnPacket` 仍由 `HostDeconstructAndBroadcast` 发一次，与主机 prefix 的那次重复，客户端第二次找不到目标直接返回，无副作用。
 
@@ -538,12 +559,13 @@ $probe  = 'C:\Workspace\Code\MoveThisHere\_tools\probe\bin\Release\net8.0\probe.
 
 ## 9. 每次实测的检查清单
 
-- [ ] 备份 `mods.json` + colony 目录；确认无残留 `OxygenNotIncluded` 进程
+- [ ] 备份 `mods.json` + colony 目录；确认无残留 `OxygenNotIncluded` 进程**和**没跑完的 launch 作业（§3.5.14）
+- [ ] 这次是新 TestRoot；换过代码则确认 `dist\MoveThisHere\MoveThisHere.dll` 时间戳已变（§3.5.15）
 - [ ] `mods.json` 的启用状态符合本轮目标；启动日志确认 `Loading MOD dll` 列表
-- [ ] `launch-two-instances.ps1`（每个实例独立 TestRoot）；`host.log` / `client.log` 路径清楚
+- [ ] `launch-two-instances.ps1`；`host.log` / `client.log` 路径清楚
 - [ ] host `Game Server started!`；client `Reconnection setup complete`
 - [ ] `hp status` 两端 `session=True`（否则动作都只在单机生效）
 - [ ] 动作后用两端 `hp dump` diff；只有 UI/动画项才截图
 - [ ] 记录测试窗口：日志 UTC，harness 结果本地时间
 - [ ] 杀进程 → 还原 `mods.json` / colony 目录 / 本地 DLL → 核对文件数与时间戳
-- [ ] 结论写回 `PLAN.md` / `README.md` / 本文件；跑 `build.cmd -Configuration Release -Test`
+- [ ] 结论写回 `README.md`（勾选行带日期 + 验证方式）、`MEMORY.md`（§3.x）和 `PLAN.md`（只放状态/链接）；跑 `build.cmd -Configuration Release -Test`
