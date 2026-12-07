@@ -320,3 +320,94 @@ $probe  = 'C:\Workspace\Code\MoveThisHere\_tools\probe\bin\Release\net8.0\probe.
 - [ ] 记录测试窗口的起止时间（用日志时间，不用本机时间）
 - [ ] 结束时杀进程 → 还原 `mods.json` → 还原存档 → 核对文件数与时间戳
 - [ ] 结论写回 `PLAN.md` / `README.md`，并跑 `build.cmd -Configuration Release -Test`
+
+---
+
+## 9. 脚本化实测：两个 harness + `scripts/`
+
+2026-12 起优先用这条路径；§2/§3 的手工点击法只在脚本不适用时兜底。
+
+### 9.1 ONI Together 自带 TestHarness（未写进它的文档，但 Release 版就有）
+
+源码 `Oxygen_Not_Included_Together/ONI_Together/DebugTools/TestHarness.cs`，只在 `MultiplayerMod.OnLoad` 里 `Init`，由环境变量开启：
+
+| 变量 | 作用 |
+|---|---|
+| `ONI_TOGETHER_TEST_DIR` | 开启；每 0.5 s 读 `<dir>\commands.txt` 新行，结果追加 `<dir>\results.txt`，`dump` 写 `<dir>\dump_<name>.json` |
+| `ONI_TOGETHER_AUTO` | `host\|<sav 绝对路径>\|<ip>\|<port>` 或 `join\|<ip>\|<port>`；主菜单自动读档开服 / 自动直连，**不再点 MULTIPLAYER** |
+| `ONI_TOGETHER_KLEI_ROOT` | 主菜单后把 `Documents\Klei` 重定向（存档/prefs/mods 隔离） |
+| `ONI_TOGETHER_TEST_LOSS` | 0..1，丢不可靠包，测重同步 |
+
+坑（都核对过安装的 0.8.1 DLL）：
+
+- 注释写 `host:<save>`，**实际分隔符是 `|`**；不传端口时默认 **8090**，不是我们的 8080。
+- 变量必须在**进程启动前**设置（静态只读字段）。
+- 命令在 `Update` 里用 `Time.realtimeSinceStartup` 限频；每行结果 UTC 时间戳（我们自己的 harness 用本地时间）。
+- `ONI_TOGETHER_KLEI_ROOT` 在主菜单才生效：启动阶段读的还是真实 profile 的 `mods.json`；测试 profile 要预先播种。
+- `DevToolMultiplayer` / `[UnitTest]` 发现逻辑是 `#if DEBUG`，Workshop 的 Release DLL 没有；`DevMenu` 的 Update 里有 `return` 直接禁用。Release 可用的只有 TestHarness、`Shift+F1` 网络统计和 `ONI_Together_Log.txt`。
+- TestHarness 是 `internal static`，没有扩展点；模组专属命令只能自己实现（见 9.2）。
+
+常用命令：`build PREFAB CELL ELEMENT`、`deconstruct CELL`、`sandbox on|brush|spawn|destroy`、`speed 0-3`、`pause/unpause`、`status`、`census NAME`、`dump NAME X0 Y0 X1 Y1`、`dumpc`、`items CELL`、`dupes NAME`、`hardsync`、`quit`。
+
+### 9.2 MoveThisHere 的 DevHarness（`MoveThisHere/Dev/`）
+
+`MOVETHISHERE_TEST_DIR` 开启，读 `<dir>\mth_commands.txt`，写 `<dir>\mth_results.txt`、`<dir>\mth_<name>.json`。和上游 harness **分文件**，避免两个 reader 抢同一个 offset、两个 writer 抢 `results.txt`。
+
+命令（`hp` 前缀可省，`mth` 亦可）：
+
+```
+status | list [cell] | dump [name] | build <cell>
+cap <cell> <name|-> <kg>
+toggle <cell> <name|-> bottle|drop|spill <0|1>
+rename <cell> <name> <new>
+remove <cell> <name>
+fill <cell> <name> <element> <kg>
+select <cell> <name>
+```
+
+- 全部走 UI 同一条入口：`BuildTool.TryBuild`、`ISingleSliderControl.SetSliderValue`、三个 user-menu handler、`UserNameable.SetName`、`DeconstructableHaulingPoint.OnDeconstruct`。
+- `build` 先调 `PlanScreen.CopyBuildingOrder(def, "DEFAULT_FACADE")` 再 `Activate`+`TryBuild`：少了这一步 `TryBuild` 会在建好对象后抛异常（对象其实还在，但可能来不及发 BuildPacket）。
+- `TryBuild` 返回时对象还没 `OnSpawn`（name/netId 为空、cap=Infinity），等 0.5 s 再 `list` 才是最终值。
+- `fill` 用 `Element.substance.SpawnResource(...)` + `Storage.Store(...)`，走复制人交货的路径（也才会触发上游 `StorageStorePatch`）；直接写 storage 只改本端。
+- `build` 必须用反射（`AccessTools.Method` + `Traverse`）调 `TryBuild`/`buildingOrientation`/`lastDragCell`：本模组编译时用的是**未 publicize** 的游戏程序集，它们是 private；ONI Together 能直接调是因为它用 publicized 引用。
+- `System.DateTime.Now` 在本项目里要写全名：ONI 程序集里有同名全局类型把 `System.DateTime` 遮住。
+- `hp dump` 的 JSON 是两端 diff 的判据：顶层 `meta`（role/cycle/localId，两端必然不同）单独放，只比 `.points`（cell/name/capacity/stored/toggles/netId/items）；`netId` 用反射读 `NetworkIdentity.NetId`，没装 ONI Together 时为 0。
+
+### 9.3 scripts/
+
+```powershell
+.\scripts\launch-two-instances.ps1 -SavePath <sav> [-Loss 0.1] [-KleiRoot <dir>] [-Port 8080]
+.\scripts\harness.ps1 -TestRoot <root> -Instance host|client|both -Send 'hp status' [-Wait]
+.\scripts\harness.ps1 -TestRoot <root> -Instance host -Tail -TailLines 30
+```
+
+- 主机日志 `<root>\host.log`、客户端 `<root>\client.log`，状态 `<root>\state.json`；每个实例一个目录 `<root>\host|client`。
+- 脚本只启动进程，不动存档/`mods.json`；junction 默认 `C:\Games\ONI2`。
+- **本机会话会拦仓库里的未签名脚本**：`C:\Workspace\Code\MoveThisHere` 下报“未对文件进行数字签名”，同一个文件复制到 `%TEMP%` 或 `C:\Workspace\Code` 却能跑（原因未查清，按路径相关的策略处理）。用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\harness.ps1 ...`；这种调用下多命令要写成 `-Send "hp status; hp list"`（`-File` 会把数组用逗号拼成一个参数）。
+- 脚本里 `$host` 是只读自动变量，进程变量叫 `$hostProcess`。
+- `-Wait` 用结果文件行数增量判断；单行结果文件必须 `@()` 包住，否则 PowerShell 会把字符串按字符索引。
+
+### 9.4 仍然需要人/截图判断的
+
+- 视觉表现（放置动画、侧屏刷新是否真的画出来）——`hp select` 只能保证面板被选中，画没画要看图。
+- `Shift+F1` 网络统计、Chat 窗口、模组差异弹窗这类 UI 层状态。
+- 掉落物出现在客户端的时序（README 已知限制 #1）：dump 里没有就是没有，但"多久出现"要按时间采样。
+- 自动读档仍走游戏自己的加载流程；存档的模组集与当前不一致时，「模组差异」确认框会出现并暂停模拟，需要人点一次。
+
+### 9.5 首次脚本实测（2026-12-07，单/双实例）
+
+环境：本机 ONI + ONI Together 0.8.1（Workshop 3630759126）+ 本轮 `dist` 构建，存档 `夹层`（Cycle 12，4 个已有搬运点）。结果：
+
+- **单实例**：`ONI_TOGETHER_AUTO=host|夹层.sav|127.0.0.1|8080` 自动读档开服；约 22 s 后 `Game Server started!`；`hp status` 报 `role=Host session=True`；`hp list` 正常。
+- **双实例**：同一脚本拉起 junction 客户端，约 22 s 内 `join` 成功；两端各 5 个搬运点、netId 完全一致（cell 141944 → 992891434）。
+- **同步**：客户端 `hp cap`→2500、`hp toggle bottle 1` → 主机一致；客户端 `hp remove` → 两端消失；主机 `hp toggle drop 1` + `hp fill 1500` +（客户端）`unpause` → Auto-Drop 在主机自毁并广播，两端同时消失、点数 5→4。
+- **dump**：两端 `mth_final.json` 的 `.points` 用 `Compare-Object` 比较无差异。
+- 两端日志没有 `[MoveThisHere/MP]` 警告、没有异常。
+
+新踩到的坑：
+
+1. **`-logFile` / `Player.log` 的时间戳是 UTC**，而 `mth_results.txt` 是本地时间（UTC+8）；对照日志时先换算（harness `22:42:45` = 日志 `14:42:45`）。
+2. `hp fill` 在主机执行后，客户端日志出现 `[StoreItemPacket] Pickupable NetId ... not yet registered; queued pending removal`，客户端 `stored` 仍是 0——上游把 storage 包发在 spawn 包之前，属已知 spawn 时序；**存量以主机为准**，别拿两端 stored 做断言。
+3. 只 unpause 主机会在约 2 s 内被处于暂停的客户端重新暂停（再次验证 §3.3）；要跑模拟就 unpause 客户端。
+4. 加入客户端时主机会立刻保存，把本轮改动写进 `夹层.sav`（下一轮加载点数变 5 可证），所以备份/还原流程不能省。
+5. `NetworkIdentity.NetId` 是 **public field** 不是 property；读取要用 `GetField`。

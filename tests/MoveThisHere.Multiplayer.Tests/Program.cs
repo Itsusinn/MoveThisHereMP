@@ -1,4 +1,5 @@
 using MoveThisHere;
+using MoveThisHere.Dev;
 using MoveThisHere.Multiplayer;
 using ONI_Together_API.Networking;
 
@@ -17,6 +18,9 @@ Run("Concurrent host and client settings converge on every peer", ConcurrentSett
 Run("Debounced client edit survives an intervening broadcast", ClientEditDuringDebounce);
 Run("Debounced host edit is committed locally as well as broadcast", HostEditDuringDebounce);
 Run("Generic slider sync is suppressed for hauling points only", GenericSliderSuppressed);
+Run("Harness command lines keep a quoted name in one argument", HarnessQuotedArguments);
+Run("Harness command lines skip comments and blanks silently", HarnessSkipLines);
+Run("Harness command lines report broken quoting and a bare tag", HarnessBadLines);
 return failures == 0 ? 0 : 1;
 
 void Run(string name, Action test)
@@ -279,6 +283,41 @@ static void GenericSliderSuppressed()
     Equal(false, HaulingPointSliderPatch.Prefix(marker), "Slider config suppressed for a hauling point");
     Equal(true, HaulingPointSliderPatch.Prefix(other), "Slider config kept for another building");
     Equal(true, HaulingPointSliderPatch.Prefix(null), "Null target falls through to ONI Together");
+}
+
+static void HarnessQuotedArguments()
+{
+    Equal(true, HarnessCommand.TryParse("hp cap 145751 \"Marker #1\" 1500", out var cap, out _), "cap line parses");
+    Equal(("cap", "145751|Marker #1|1500"), (cap.Verb, string.Join("|", cap.Arguments)), "quoted name stays one argument");
+
+    Equal(true, HarnessCommand.TryParse("  LIST  ", out var list, out _), "bare command parses");
+    Equal(("list", 0), (list.Verb, list.Arguments.Length), "verb is lower-cased, arguments are optional");
+
+    Equal(true, HarnessCommand.TryParse("mth rename 1 \"Marker A\" \"Marker B\"", out var rename, out _),
+        "the alternate tag parses");
+    Equal(("rename", "1|Marker A|Marker B"), (rename.Verb, string.Join("|", rename.Arguments)),
+        "two quoted names stay two arguments");
+
+    Equal(true, HarnessCommand.TryParse("HP STATUS", out var upper, out _), "the tag is case-insensitive");
+    Equal("status", upper.Verb, "verb from an upper-case tag");
+}
+
+static void HarnessSkipLines()
+{
+    Equal(false, HarnessCommand.TryParse("# hp list", out _, out var commentError), "comment is not a command");
+    Equal<string>(null, commentError, "comment has no error");
+
+    Equal(false, HarnessCommand.TryParse("   ", out _, out var blankError), "blank line is not a command");
+    Equal<string>(null, blankError, "blank line has no error");
+}
+
+static void HarnessBadLines()
+{
+    Equal(false, HarnessCommand.TryParse("hp", out _, out var tagError), "bare tag is not a command");
+    Equal("missing command", tagError, "bare tag error");
+
+    Equal(false, HarnessCommand.TryParse("hp log \"unterminated", out _, out var quoteError), "unterminated quote fails");
+    Equal("unterminated quote", quoteError, "unterminated quote error");
 }
 
 static void Equal<T>(T expected, T actual, string field)

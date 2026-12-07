@@ -183,7 +183,9 @@ namespace MoveThisHere
 			if (int.TryParse(suffix, out int n)) return n;
 			return 0;
 		}		
-        private void OnChangeAllowManualPumpingStationFetching()
+        // internal, not private: Dev/DevHarness.cs presses the same user-menu
+        // buttons a player clicks, so scripted tests exercise the real handler.
+        internal void OnChangeAllowManualPumpingStationFetching()
         {
             allowManualPumpingStationFetching = !allowManualPumpingStationFetching;
 
@@ -191,12 +193,12 @@ namespace MoveThisHere
             filteredStorage.FilterChanged();
             NotifyNetworkDirty();
         }
-        private void OnChangeWillSpill()
+        internal void OnChangeWillSpill()
         {
             willSpill = !willSpill;
             NotifyNetworkDirty();
         }
-        private void ToggleWillSelfDestruct()
+        internal void ToggleWillSelfDestruct()
         {
             willSelfDestruct = !willSelfDestruct;
             NotifyNetworkDirty();
@@ -227,6 +229,9 @@ namespace MoveThisHere
             packet.Spill = willSpill;
             packet.AllowBottle = allowManualPumpingStationFetching;
         }
+
+        /// <summary>Read access for the dev harness; the field is serialized and private.</summary>
+        internal bool WillSelfDestruct => willSelfDestruct;
 
         internal void ApplyNetworkState(float capacity, bool selfDestruct, bool spill, bool allowBottle)
         {

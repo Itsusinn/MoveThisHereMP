@@ -76,17 +76,81 @@ Running with `-Test` builds the mod and executes both test suites:
 
 Placement, removal, and live sync across peers require in-game verification; see the [in-game test plan](#in-game-test-plan).
 
+### Scripted in-game testing
+
+Both mods ship a file-driven test harness, so an agent (or a CI box with a desktop) can drive a real host/client pair without clicking the UI:
+
+| Harness | Enabled by | Command file | Result file |
+|---|---|---|---|
+| ONI Together | `ONI_TOGETHER_TEST_DIR` | `commands.txt` | `results.txt` |
+| MoveThisHere | `MOVETHISHERE_TEST_DIR` | `mth_commands.txt` | `mth_results.txt` |
+
+Every command is one line in that instance's command file and gets exactly one result line appended; dumps are JSON files in the same directory. Nothing is polled or created unless the variable was set **before the game process started**, so a normal player is unaffected.
+
+`scripts/launch-two-instances.ps1` starts the pair with the emulated Steam environment, one harness directory per instance, and the auto host/join flow; `scripts/harness.ps1` sends commands and waits for their result:
+
+```powershell
+# Host loads the given save and starts a LAN server; the client joins 127.0.0.1:8080.
+.\scripts\launch-two-instances.ps1 -SavePath "<colony>.sav"
+
+.\scripts\harness.ps1 -TestRoot "$env:TEMP\mth_test_<stamp>" -Instance host   -Send 'hp status' -Wait
+.\scripts\harness.ps1 -TestRoot "$env:TEMP\mth_test_<stamp>" -Instance client -Send 'hp list'   -Wait
+```
+
+If the machine blocks unsigned local scripts, prefix both with `powershell -NoProfile -ExecutionPolicy Bypass -File`; when calling that way, put several commands in one string separated by `;`.
+
+Harness commands (results are one line per command, so they can be asserted on):
+
+| Command | Effect |
+|---|---|
+| `hp status` | role, session, host/client, local id, paused/speed, cycle, marker count |
+| `hp list [cell]` | one line per marker: cell, name, capacity, stored mass, three toggles, NetId |
+| `hp dump [name]` | JSON snapshot of every marker (same fields plus stored items) to `<dir>\mth_<name>.json` |
+| `hp build <cell>` | places a hauling point through `BuildTool.TryBuild`, the path a click takes |
+| `hp cap <cell> <name\|-> <kg>` | sets the capacity slider to an exact value |
+| `hp toggle <cell> <name\|-> bottle\|drop\|spill <0\|1>` | presses the matching user-menu button |
+| `hp rename <cell> <name> <new>` | renames through `UserNameable.SetName` (a client asks the host) |
+| `hp remove <cell> <name>` | clicks Remove (a client asks the host; the host drops and broadcasts) |
+| `hp fill <cell> <name> <element> <kg>` | adds ore/liquid/gas to the marker's storage |
+| `hp select <cell> <name>` | selects the marker, opening its side screen |
+
+ONI Together's own commands (`build`, `dig`, `deconstruct`, `sandbox`, `speed`, `pause`, `dump`, `census`, `hardsync`, ...) remain available in the same instance directory and cover vanilla placement and world edits. A typical sync assertion is to change something on one peer, then diff `hp dump` on both.
+
+```powershell
+$h = '.\scripts\harness.ps1'
+& $h -TestRoot $root -Instance host   -Send 'hp build 145751' -Wait
+& $h -TestRoot $root -Instance client -Send 'hp list 145751'  -Wait
+& $h -TestRoot $root -Instance client -Send 'hp cap 145751 - 1500' -Wait
+& $h -TestRoot $root -Instance both   -Send 'hp dump after'   -Wait
+$points = { param($side) (Get-Content "$root\$side\mth_after.json" | ConvertFrom-Json).points }
+Compare-Object (& $points host) (& $points client) `
+  -Property cell, name, capacity, stored, selfDestruct, spill, allowBottle, netId
+```
+
+Notes:
+
+- The scripts never move or write saves or `mods.json`; they only start processes. Pass `-KleiRoot <dir>` to send the game's profile there as well (the redirect begins at the main menu, so the real profile is still read during mod loading).
+- Use a separate harness directory per instance; each harness tracks its own read offset.
+- Result lines carry local timestamps, like `Player.log`, not UTC.
+- The mod harness also runs without ONI Together (single player), which scripts the "behaves like the original mod" checks as well as the multiplayer ones.
+- Auto-hosting still goes through the game's own save load: if the save was made with a different mod set, the "mods differ" confirmation can appear and pause the simulation until someone clicks it.
+- Wait for `hp status` to report `session=True` before driving gameplay commands; before that each instance runs as single player and nothing is synced.
+- `hp build` selects the building in the plan screen, then calls `BuildTool.TryBuild`; the marker finishes spawning on the next frame, so wait briefly (or the first `hp list` may show an empty name and no NetId). `hp fill` spawns a real item and stores it, but ONI Together can deliver its storage packet before the item's spawn packet, so treat stored mass as host-authoritative when comparing peers.
+- Game logs timestamp in UTC while harness result lines use local time, so convert before correlating the two.
+
 ## Layout
 
 ```
 MoveThisHere.sln                      solution: the mod plus both test programs
 MoveThisHere/                         the mod project (C# 9.0, netstandard2.1)
   Multiplayer/                        ONI Together integration (packets, Harmony patches, MP wrapper)
+  Dev/                                file-driven test harness (inactive unless MOVETHISHERE_TEST_DIR is set)
   lib/ONI_Together_API.dll            vendored API assembly, shipped with the mod
   ModAssets/                          files shipped with the mod: mod.yaml, mod_info.yaml, preview.png, anim/, locales/
 tests/MoveThisHere.Tests/             package, packet-compatibility and Workshop-text checks
 tests/MoveThisHere.Multiplayer.Tests/ simulated multiplayer handler tests
 workshop/                             Steam Workshop descriptions (desc_en.txt, desc_zh.txt; not shipped)
+scripts/                              launch-two-instances.ps1 and harness.ps1 for scripted in-game tests
 dist/MoveThisHere/                    build output; this folder is the mod (git-ignored)
 _tools/                               optional local SDK, reference assemblies, and caches (git-ignored)
 ```
