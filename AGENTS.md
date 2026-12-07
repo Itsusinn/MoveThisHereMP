@@ -8,6 +8,8 @@ MoveThisHere is an [Oxygen Not Included](https://store.steampowered.com/app/4571
 
 This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) through `ONI_Together_API` 0.8.1. Read the multiplayer sections of [README.md](README.md) before touching anything under `Multiplayer/`; they explain the design, sync coverage, known limitations and the in-game test plan.
 
+[MEMORY.md](MEMORY.md) is the project's long-term memory: the two-instance LAN test recipe, UI coordinate and input-injection tricks, log lines worth watching, NetId math and findings already verified in game. It is operational know-how, not rules; read it before a long debugging session or an in-game test, update it when you learn something durable, and treat these instructions as authoritative when the two disagree.
+
 ## Layout
 
 ```
@@ -21,6 +23,7 @@ tests/MoveThisHere.Multiplayer.Tests/ net8.0 console app: links production MP so
 workshop/                             desc_en.txt / desc_zh.txt, Steam Workshop descriptions (not shipped)
 dist/MoveThisHere/                    build output: this folder is the mod, copy it into the game's mods folder (git-ignored)
 _tools/                               local .NET SDK, reference assemblies, caches, scratch tools (git-ignored)
+MEMORY.md                             long-term memory for agents: environment facts, LAN test recipe, verified findings (not shipped)
 ```
 
 `MoveThisHere/ModAssets/` is the only place for shipped assets: the csproj (`$(ModSource)`) copies yaml, preview, `anim/` and `locales/` from there into `dist/MoveThisHere/`. This follows the common ONI mod template (also used by ONI Together). Never keep a second copy of an asset or locale anywhere else.
@@ -119,5 +122,5 @@ Scope: code changes, configuration files, build scripts and substantially AI-gen
 
 ## Docs
 
-Keep [README.md](README.md) (build, test, install, multiplayer design, sync coverage, limitations, test plan) in step with behaviour changes. `workshop/desc_en.txt` and `desc_zh.txt` are the English and Chinese Steam Workshop descriptions (BBCode), split per language so each one fits the upload field on its own; paste them into the uploader as-is. They should only change when player-visible features change.
+Keep [README.md](README.md) (build, test, install, multiplayer design, sync coverage, limitations, test plan) in step with behaviour changes. Keep [MEMORY.md](MEMORY.md) for what README.md should not carry: exact in-game coordinates, PowerShell input-injection snippets, log-counting scripts and A/B test evidence. Add a finding there once it has been reproduced, correct it when a later test contradicts it, and leave the rules in this file alone when recording facts. `workshop/desc_en.txt` and `desc_zh.txt` are the English and Chinese Steam Workshop descriptions (BBCode), split per language so each one fits the upload field on its own; paste them into the uploader as-is. They should only change when player-visible features change.
 Steam caps a Workshop description at 8000 UTF-8 *bytes*, not characters (`k_cchPublishedDocumentDescriptionMax`), so the Chinese file costs three bytes per character; `build.cmd -Test` fails when either file outgrows that budget. Over the cap, the Workshop page only reports "there was an error saving your title and description", never a length message.
