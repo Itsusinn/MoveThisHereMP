@@ -49,6 +49,10 @@ namespace MoveThisHere
             // Our removal is addressed by cell + name; ONI Together's cell + layer
             // deconstruct broadcast deletes the wrong marker on a stacked cell.
             UpstreamDeconstructPatch.Apply(harmony);
+            // Contents are sent as a whole marker state; the per-item packet is dropped
+            // on receivers whenever it arrives before the item's spawn packet.
+            UpstreamStoragePatch.Apply(harmony);
+            StorageSync.Init();
         }
 
         [HarmonyPatch(typeof(Localization), "Initialize")]

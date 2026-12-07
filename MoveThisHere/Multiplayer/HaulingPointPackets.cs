@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using ONI_Together.Networking.Packets.Architecture;
 using UnityEngine;
@@ -118,6 +119,76 @@ namespace MoveThisHere.Multiplayer
 		{
 			try { HaulingPointNet.ApplyDespawn(this); }
 			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] ApplyDespawn failed: " + e); }
+		}
+	}
+
+	/// <summary>
+	/// Full stored contents of one hauling point, host-authoritative.
+	///
+	/// ONI Together's own StorageItemPacket is not enough: it describes one item by
+	/// NetId and arrives before the item's spawn packet, so the receiver drops it
+	/// (MEMORY §7.3). This packet carries what the marker holds, so the receiver can
+	/// rebuild exactly that instead of guessing from delivery events.
+	///
+	/// Request = true : client asking the host for the current contents (sent when a
+	///                  marker first appears on that client, and after a local store).
+	/// Request = false: host telling every client the contents.
+	/// </summary>
+	public sealed class HaulingPointStoragePacket : IPacket
+	{
+		public struct Item
+		{
+			/// <summary>Prefab tag, e.g. "SandStone" or "Water".</summary>
+			public string Prefab;
+			public float Mass;
+			public float Temperature;
+		}
+
+		public int Cell;
+		public string Key = string.Empty;
+		public bool Request;
+		public ulong Sender;
+		public List<Item> Items = new List<Item>();
+
+		public void Serialize(BinaryWriter writer)
+		{
+			writer.Write(Cell);
+			writer.Write(Key ?? string.Empty);
+			writer.Write(Request);
+			writer.Write(Sender);
+			writer.Write(Items.Count);
+			foreach (Item item in Items)
+			{
+				writer.Write(item.Prefab ?? string.Empty);
+				writer.Write(item.Mass);
+				writer.Write(item.Temperature);
+			}
+		}
+
+		public void Deserialize(BinaryReader reader)
+		{
+			Cell = reader.ReadInt32();
+			Key = reader.ReadString();
+			Request = reader.ReadBoolean();
+			Sender = reader.ReadUInt64();
+
+			int count = reader.ReadInt32();
+			Items = new List<Item>(count < 0 ? 0 : count);
+			for (int i = 0; i < count; i++)
+			{
+				Items.Add(new Item
+				{
+					Prefab = reader.ReadString(),
+					Mass = reader.ReadSingle(),
+					Temperature = reader.ReadSingle(),
+				});
+			}
+		}
+
+		public void OnDispatched()
+		{
+			try { HaulingPointNet.ApplyStorage(this); }
+			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] ApplyStorage failed: " + e); }
 		}
 	}
 }

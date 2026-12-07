@@ -18,7 +18,10 @@ namespace UnityEngine
     {
         public string Material = material;
         public float Temperature = temperature;
-        public T GetComponent<T>() where T : class => marker as T;
+        public PrimaryElement Primary = new();
+        public T GetComponent<T>() where T : class => (marker as T) ?? (Primary as T);
+        public Tag PrefabID() => new(Material);
+        public void SetActive(bool active) { }
     }
 
     public static class Debug
@@ -35,8 +38,57 @@ namespace UnityEngine
 
 public enum ObjectLayer { MovePlacer }
 public enum Orientation { Default, Rotated }
-public record Tag(string Name);
-public sealed class Storage;
+public record Tag(string Name)
+{
+    public override string ToString() => Name;
+}
+
+public sealed class PrimaryElement
+{
+    public float Mass;
+    public float Temperature;
+}
+
+public sealed class Storage
+{
+    public readonly List<GameObject> items = [];
+    public void Remove(GameObject go, bool doDiseaseTransfer) => items.Remove(go);
+    public void Store(GameObject go, bool hidePopups, bool blockEvents, bool doDiseaseTransfer, bool isDeserializing)
+        => items.Add(go);
+}
+
+public struct Vector3
+{
+}
+
+public static class Mathf
+{
+    public static float Max(float a, float b) => Math.Max(a, b);
+}
+
+public static class ElementLoader
+{
+    // The tests drive the prefab path; the element path is exercised in game.
+    public static Element FindElementByName(string name) => null;
+}
+
+public sealed class Element
+{
+    public Substance substance;
+}
+
+public sealed class Substance
+{
+    public GameObject SpawnResource(Vector3 position, float mass, float temperature, byte diseaseIdx,
+        int diseaseCount, bool preventMerge, bool forceTemperature, bool manualActivation) => null;
+}
+
+public static class Util
+{
+    public static GameObject KInstantiate(GameObject prefab, Vector3 position)
+        => new(prefab.Material, prefab.Temperature, null);
+    public static void KDestroyGameObject(GameObject go) { }
+}
 
 public static class TagManager
 {
@@ -45,10 +97,13 @@ public static class TagManager
 
 public static class Grid
 {
+    public enum SceneLayer { Ore }
+
     public static readonly bool[] Solid = new bool[16];
     public static readonly GameObject[,] Objects = new GameObject[Solid.Length, 1];
     public static bool IsValidCell(int cell) => cell >= 0 && cell < Solid.Length;
     public static int PosToCell(HaulingPoint point) => point.Cell;
+    public static Vector3 CellToPosCCC(int cell, SceneLayer layer) => default;
 }
 
 public sealed class BuildTool
@@ -81,6 +136,7 @@ public static class Assets
 {
     public static readonly BuildingDef HaulingPoint = new(HaulingPointConfig.Id);
     public static BuildingDef GetBuildingDef(string prefabId) => prefabId == HaulingPointConfig.Id ? HaulingPoint : null;
+    public static GameObject GetPrefab(Tag tag) => new(tag.Name, 293.15f, null);
 }
 
 public sealed class GameClock
@@ -122,10 +178,11 @@ namespace MoveThisHere
     {
         private readonly UserNameable userNameable = new(name);
         public readonly DeconstructableHaulingPoint Removal = new();
+        public readonly Storage StorageData = new();
         public int Cell = cell;
         public float Capacity = capacity;
 
-        public T GetComponent<T>() where T : class => (userNameable as T) ?? (Removal as T);
+        public T GetComponent<T>() where T : class => (userNameable as T) ?? (Removal as T) ?? (StorageData as T);
 
         internal void WriteNetworkState(HaulingPointStatePacket packet) => packet.Capacity = Capacity;
 
