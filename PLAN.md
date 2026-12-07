@@ -10,9 +10,8 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 ## 现在（Now）
 
-1. 收尾最后一项：**无 ONI Together 的单机回归**（README 测试计划最后一条）——禁用 ONI Together 后跑一组 `hp` 命令，确认行为与原版一致、日志无 `[MoveThisHere/MP]` 噪音。
-2. 环境清理：确认 `_mt_backup_20261207_155202` 无需回滚后删除。
-3. 新工作按 README 的 *In-game test plan* 增补；PLAN 只留状态和链接。
+1. 环境清理：确认 `_mt_backup_20261207_155202` 无需回滚后删除。
+2. 新工作按 README 的 *In-game test plan* 增补；PLAN 只留状态和链接。
 
 ## P2 验收项 — `DONE`
 
@@ -35,6 +34,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 | `P1` 同格拆除误删幸存者 | 客户端过滤上游 cell + layer 广播，主机按 cell + name 补发 | MEMORY §7.4 |
 | `P1` 存量不同步 | 新增 host 权威 `HaulingPointStoragePacket`：存储变化广播、请求应答、加入补拉；客机本地存储被主机快照覆盖；`mod_info.yaml` → 2.1.0 | MEMORY §3.9、§7.3 |
 | `P2` 剩余验收五项 | 重连持久化与期间新增点、Auto-Spill 装瓶 vs 倾泻、Auto-Bottle 过滤器、复制设置同步；harness 新增 `tags`/`copy`/prefab `fill` | MEMORY §3.10 |
+| `P2` 单机回归（无 ONI Together） | 禁用后 `role=Solo`，build/设置/填充/复制/拆除全可用，日志 0 条 `[MoveThisHere/MP]` | MEMORY §3.11 |
 | `P2` 脚本化验收五项 | 同格堆叠、同名拒绝、实心格、0.2 s 并发改容量、拖一排（含同格重复拖拽），双端一致 | MEMORY §3.8 |
 | `P2` 已验证子集 | world transfer 带出全部点、容量 / 开关同步、Remove、Auto-Drop、dump diff | MEMORY §3.6 |
 | `P3` 双实例脚本 | `launch-two-instances.ps1`、`harness.ps1`、模组侧 `Dev/` harness | MEMORY §3.6 |
@@ -46,7 +46,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 - [x] `mods.json` 对 `EXPANSION1_ID` 启用（2026-12-07 校验，测试后已从备份还原）。
 - [x] `C:\Games\ONI2` junction 保留，下次直接复用。
 - [x] 本轮 `夹层.sav` 已从备份还原（文件数、大小、LastWriteTime 与备份一致）。
-- [ ] `Documents\Klei\OxygenNotIncluded\_mt_backup_20261207_155202` 仍存在；确认无需回滚后删除（本轮已有更新的备份）。
+- [x] `Documents\Klei\OxygenNotIncluded\_mt_backup_20261207_155202` 已确认无需回滚并删除（2026-12-07；本轮备份仍在 `%TEMP%\mth_now_backup`）。
 
 ## 不做（明确排除）
 
