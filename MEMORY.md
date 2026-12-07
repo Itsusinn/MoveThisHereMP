@@ -154,8 +154,10 @@ cap <cell> <name|-> <kg>
 toggle <cell> <name|-> bottle|drop|spill <0|1>
 rename <cell> <name> <new>
 remove <cell> <name>
-fill <cell> <name> <element> <kg>
+fill <cell> <name> <element|prefab> <kg>
 select <cell> <name>
+tags <cell> <name>
+copy <srcCell> <srcName> <dstCell> <dstName>
 log <text> | help
 ```
 
@@ -194,6 +196,8 @@ Compare-Object $a $b -Property cell,name,capacity,stored,selfDestruct,spill,allo
 14. **「实例已运行」弹窗**通常不是单实例检查的锅，而是上一次 `launch-two-instances.ps1` 作业还活着：它等到 180 s 超时后会再拉起一个客户端（pid 见它的输出）。启动前先 `@(Get-Process OxygenNotIncluded).Count`，应为 0；`<root>\state.json` 只记录脚本自己拉起的那一对，对不上就是有残留。
 15. `build.cmd` 在没有源码变化时是秒级空构建，`dist\MoveThisHere\MoveThisHere.dll` 的时间戳不会变。换代码后重测前先看时间戳或哈希，否则测的是上一版（2026-12-07 为此浪费过一轮）。
 16. `sandbox destroy <cell>` 删不掉搬运点：它作用在 Building 层，搬运点在 `MovePlacer`（44）。目前没有 harness 入口能让主机走「非模组删除路径」，`hp remove` 走的是 `DeconstructableHaulingPoint.OnDeconstruct`。
+17. `Storage.DropAll(spill, spill)` 的实际语义（`Storage.DropAll` 的 IL 里 `vent_gas`/`dump_liquid` 两个 bool）：spill=0 时液体/气体只是从 storage 里拿出来落到地上（`hp dump` 里是 `Water/100` 这样的 item），spill=1 时走 `Dumpable.Dump` 直接进世界网格。游戏里没有 `BottledWater` 这个 prefab（Assembly-CSharp 里搜不到该字符串），所以「瓶装」就是元素 item 本身；`hp fill` 现在也能用 `Assets.GetPrefab` 路径生成这类 item。
+18. `hp copy` 调用 `CopySettingsTool.OnDragTool/OnDragComplete` 必须用反射（它们是 protected，本模组用的是未 publicize 的程序集）；`SetSourceObject` 是 public。复制设置会走 `OnCopySettings → ApplySettings + NotifyNetworkDirty`，所以是跨端同步的（和蓝图不同）。
 
 ### 3.6 首次脚本实测（2026-12-07）
 
@@ -266,6 +270,19 @@ hp dump final                                         # 两端 diff .points
 | 客户端拆掉带 500 kg 的点 | 两端消失；主机该格出现掉落的 `SandStone/500`；客户端 0 条 `StoreItemPacket ... queued pending removal`，无 `[MoveThisHere/MP]` 警告 |
 
 收尾：杀进程 → 还原 colony（22 个文件，`夹层.sav` 1463117 字节 @ 22:27:11）与 `mods.json`，本地 DLL 还原成备份版本。
+
+---
+
+### 3.10 P2 收尾实测（2026-12-07 深夜）
+
+环境同 §3.8。三组会话：`mth_p2_1` / `mth_p2_2` / `mth_p2_3`（重连持久化，第二、三个客户端都是手工按 §4.1 的方式起的）和 `mth_p2_7`（复制设置、Auto-Bottle 过滤器、Auto-Spill；`mth_p2_6` 是同组的旧构建）。
+
+- **重连持久化**：`Persist`（144496，cap 4321、spill 1、bottle 1、SandStone 500）在主机保存 → 双端退出 → 重新加载存档后名称 / 容量 / 开关 / 存量全在；期间新增的 `Added`（146397，cap 777）和 `P2Test`（146400，cap 1000、SandStone 250）也随存档保留，重连的客户端直接看到。
+- **一次未复现的异常**：`Added` 的 100 kg Cuprite 在第一次重载后变成 0。随后用同样条件（无客户端时建点 + 填充，客户端加入触发保存）分别测 SandStone 250、SandStone 150、Copper 150，三次都正常保留；原因未查清，后续若再见先查是否被复制人取走。
+- **复制设置**：主机 `hp copy 144496 Src 146397 Dst` → Dst 变成 cap 1234 / drop 1 / spill 1 / bottle 1，客户端同步显示相同值（`OnCopySettings` 会 `NotifyNetworkDirty`）。
+- **Auto-Bottle**：`hp tags` 在 bottle=1 时 `forbidden=<none>`，bottle=0 时 `forbidden=LiquidSource,GasSource`。这是复制人「送不送瓶装物」依赖的过滤器；复制人实际行为没观察。
+- **Auto-Spill**：spill=0 拆点 → 144496 出现 `Water/100` item（双端一致）；spill=1 拆点 → 100 kg 水铺在 144494–144501（双端都有液体、无 item，质量因液体模拟略有差异，外观一致）。
+- 收尾：杀进程、还原 colony（22 文件，`夹层.sav` 1463117 @ 22:27:11）与 `mods.json`，本地 DLL 还原成备份版本。
 
 ---
 

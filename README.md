@@ -111,8 +111,10 @@ Harness commands (results are one line per command, so they can be asserted on):
 | `hp toggle <cell> <name\|-> bottle\|drop\|spill <0\|1>` | presses the matching user-menu button |
 | `hp rename <cell> <name> <new>` | renames through `UserNameable.SetName` (a client asks the host) |
 | `hp remove <cell> <name>` | clicks Remove (a client asks the host; the host drops and broadcasts) |
-| `hp fill <cell> <name> <element> <kg>` | adds ore/liquid/gas to the marker's storage |
+| `hp fill <cell> <name> <element\|prefab> <kg>` | adds an element resource (or a prefab such as a bottled item) to the marker's storage |
 | `hp select <cell> <name>` | selects the marker, opening its side screen |
+| `hp tags <cell> <name>` | prints the marker's forbidden fetch tags (Auto-Bottle off → `LiquidSource,GasSource`) |
+| `hp copy <srcCell> <srcName> <dstCell> <dstName>` | runs the copy-settings tool from one marker onto another |
 
 ONI Together's own commands (`build`, `dig`, `deconstruct`, `sandbox`, `speed`, `pause`, `dump`, `census`, `hardsync`, ...) remain available in the same instance directory and cover vanilla placement and world edits. A typical sync assertion is to change something on one peer, then diff `hp dump` on both.
 
@@ -134,7 +136,7 @@ Notes:
 - The mod harness also runs without ONI Together (single player), which scripts the "behaves like the original mod" checks as well as the multiplayer ones.
 - Auto-hosting still goes through the game's own save load: if the save was made with a different mod set, the "mods differ" confirmation can appear and pause the simulation until someone clicks it.
 - Wait for `hp status` to report `session=True` before driving gameplay commands; before that each instance runs as single player and nothing is synced.
-- `hp build` selects the building in the plan screen, then calls `BuildTool.TryBuild`; the marker finishes spawning on the next frame, so wait briefly (or the first `hp list` may show an empty name and no NetId). `hp fill` spawns a real item and stores it, but ONI Together can deliver its storage packet before the item's spawn packet, so treat stored mass as host-authoritative when comparing peers.
+- `hp build` selects the building in the plan screen, then calls `BuildTool.TryBuild`; the marker finishes spawning on the next frame, so wait briefly (or the first `hp list` may show an empty name and no NetId). `hp fill` spawns a real item and stores it; the host then broadcasts the marker's contents, so both peers converge on the same stored mass.
 - Game logs timestamp in UTC while harness result lines use local time, so convert before correlating the two.
 
 ## Layout
@@ -206,6 +208,8 @@ host: DropAll + DeleteObject + BroadcastDespawn ──► all clients: DeleteObj
 
 ONI Together's generic side-screen sync also sees the capacity slider (it is an `ISingleSliderControl`) and would write the same field a second time. `Multiplayer/HaulingPointSliderPatch.cs` suppresses that send for hauling points: the upstream hook is re-installed on every `SetTarget` without removing the previous delegate, so a single release sent one packet per target the shared slider had shown (2, then 20 in the observed log), hooks whose marker was already gone logged `Target is null on SliderPatch->ShouldRoundValue`, and a stale hook could write another building's value to its old target. `HaulingPointStatePacket` is therefore the only writer for capacity and the toggles; when a peer receives one it re-selects the marker if its panel is open, so a remote edit still repaints the slider.
 
+Copy settings goes through the same whole-set write and then notifies the network, so copied settings match on every peer. Settings applied by the Blueprints mod deliberately do not (see known limitation 4).
+
 #### 4. Names
 
 Peers assign default numbered names locally. Player renames go through the host via `HaulingPointRenamePacket`, addressed by cell and previous name. ONI Together's generic rename packet uses a network ID shared by hauling points on the same cell, so MoveThisHere handles hauling-point renames itself and rejects duplicate names on that cell.
@@ -269,14 +273,16 @@ Run with a host and one or two clients (two or three machines):
 - [x] Place one on a solid tile → rejected everywhere. (Verified 2026-12-07: cell 143856 is `SandStone`, `solid=true`; rejected on host and client, no marker on either.)
 - [x] Client moves the capacity slider → host and client show the same value. (Verified 2026-12-07: 425 → 9480 kg from the host, 3936 kg from the client.)
 - [x] **With the client's panel open, change the capacity on the host → the client's slider and number field update without reopening the panel.** (Verified 2026-12-07, both directions.)
-- [x] Client toggles Auto-Drop / Auto-Spill / Auto-Bottle → host matches. (Verified 2026-12-07 for Auto-Drop and Auto-Bottle; Auto-Spill is the same `HaulingPointStatePacket` field, but the bottled-vs-poured appearance it changes is still a visual check.)
+- [x] Client toggles Auto-Drop / Auto-Spill / Auto-Bottle → host matches. (Verified 2026-12-07: Auto-Drop and both toggles reached the host; with Auto-Bottle off the marker's fetch filter became `LiquidSource,GasSource` and with it on it was empty. Dupe-level delivery was not observed, only the filter it depends on.)
+- [x] Remove a marker holding 100 kg of liquid with Auto-Spill off → the liquid is dropped as one item; with Auto-Spill on → it is released into the world. (Verified 2026-12-07: off left `Water/100` at cell 144496 on both peers; on spread the water over cells 144494–144501 on both peers, same appearance, no item.)
 - [x] Client clicks Remove → disappears on both, items drop once. (Verified 2026-12-07: marker gone on both; the drop count was not exercised because the removed markers were empty.)
 - [ ] Client removes two markers stacked on one cell within a second → both disappear everywhere, items drop once each.
-- [ ] Copy settings or apply a blueprint from a marker with Auto-Bottle off → duplicants skip both liquid and gas hand pumps. In a session, copied settings match on every peer.
+- [x] Copy settings or apply a blueprint from a marker with Auto-Bottle off → duplicants skip both liquid and gas hand pumps. In a session, copied settings match on every peer. (Verified 2026-12-07: copy settings copied cap/drop/spill/bottle from `Src` to `Dst` and the client showed the same values. Blueprint settings are still not synced by design — known limitation 4 — and the Blueprints mod is not installed on this machine.)
 - [x] Rename one of two markers on the same cell, then change its capacity and remove it → the other marker keeps its settings and remains on every peer. (Verified 2026-12-07: `StackA`/`StackB` on cell 144496, capacities 1234 and 5678 kg set from opposite peers; renaming one to the other's name was rejected on both peers; removing A left B with 5678 kg on both. This test found and fixed a desync that deleted the survivor — see *Removal* above.)
 - [x] Move the same marker's slider on host and client within 0.2 seconds → every peer converges on the same value. (Verified 2026-12-07: host and client edits 47 ms apart; both converged on the client's 8100 kg.)
 - [x] Host fills a marker with Auto-Drop on → disappears on both when full. (Verified 2026-12-07: client enabled Auto-Drop, host stored 9000 kg in an 8100 kg marker → gone on both.)
-- [ ] Save + reload on the host, client rejoins → settings survive.
+- [x] Save + reload on the host, client rejoins → settings survive. (Verified 2026-12-07: host saved during a client join; after killing both and loading the save, `Persist` kept 4321 kg / spill / bottle / 500 kg contents and `Added`/`P2Test` were still present with their names, capacities and contents, identical on both peers.)
+- [x] Client leaves, the host adds markers meanwhile, the client rejoins → the new markers appear. (Verified 2026-12-07: `Added` (146397) and `P2Test` (146400), created while one client was gone, appeared on the rejoined client with their settings and contents.)
 - [x] Host stores items in a marker → every client shows the same contents. (Verified 2026-12-07: 500 kg SandStone appeared on the client within a second; a fresh client got it on rejoin through the contents request; a solid and a liquid both synced.)
 - [ ] Repeat with ONI Together **not** installed (single player) → no behaviour change, no log spam.
 

@@ -136,7 +136,8 @@ namespace MoveThisHere.Dev
                     return "help | status | list [cell] | dump [name] | build <cell> [drag] | "
                          + "cap <cell> <name|-> <kg> | toggle <cell> <name|-> bottle|drop|spill <0|1> | "
                          + "rename <cell> <name> <new> | remove <cell> <name> | "
-                         + "fill <cell> <name> <element> <kg> | select <cell> <name> | log <text>";
+                         + "fill <cell> <name> <element|prefab> <kg> | select <cell> <name> | "
+                         + "tags <cell> <name> | copy <srcCell> <srcName> <dstCell> <dstName> | log <text>";
 
                 case "status":
                 {
@@ -255,11 +256,29 @@ namespace MoveThisHere.Dev
                     float mass = FloatArg(command.Arguments, 3);
 
                     var element = ElementLoader.FindElementByName(elementName);
-                    if (element == null) return "unknown element " + elementName;
-                    if (element.IsVacuum) return "vacuum cannot be stored";
-
                     var storage = point.GetComponent<Storage>();
                     if (storage == null) return "no Storage";
+
+                    // Not an element? Accept a prefab such as BottledWater/Canister, so
+                    // the Auto-Spill test can store what duplicants actually deliver.
+                    if (element == null)
+                    {
+                        var prefab = Assets.GetPrefab(TagManager.Create(elementName));
+                        if (prefab == null) return "unknown element or prefab " + elementName;
+
+                        var instance = Util.KInstantiate(prefab, Grid.CellToPosCCC(cell, Grid.SceneLayer.Ore));
+                        if (instance == null) return "could not instantiate " + elementName;
+                        var primary = instance.GetComponent<PrimaryElement>();
+                        if (primary != null)
+                        {
+                            primary.Mass = mass;
+                            primary.Temperature = 293.15f;
+                        }
+                        instance.SetActive(true);
+                        storage.Store(instance, true, false, true, false);
+                        return string.Format(CultureInfo.InvariantCulture, "stored={0:F3}", storage.MassStored());
+                    }
+                    if (element.IsVacuum) return "vacuum cannot be stored";
 
                     // Spawn a real item and let Storage.Store receive it: that is the
                     // path duplicants take, and the one ONI Together's StorageStore
@@ -290,6 +309,46 @@ namespace MoveThisHere.Dev
                     // Opens the side screen, for "change it elsewhere while the panel is open".
                     SelectTool.Instance.Select(selectable, true);
                     return "selected " + Escape(HaulingPointNet.NameOf(point));
+                }
+
+                case "tags":
+                {
+                    if (!InGame()) return "not in game";
+                    int cell = CellArg(command.Arguments, 0);
+                    var point = RequirePoint(cell, Arg(command.Arguments, 1));
+                    var tags = Traverse.Create(point).Field("forbidden_tags").GetValue<Tag[]>();
+                    if (tags == null || tags.Length == 0) return "forbidden=<none>";
+
+                    var names = new List<string>(tags.Length);
+                    foreach (var tag in tags) names.Add(tag.Name);
+                    return "forbidden=" + string.Join(",", names);
+                }
+
+                case "copy":
+                {
+                    if (!InGame()) return "not in game";
+                    var source = RequirePoint(CellArg(command.Arguments, 0), Arg(command.Arguments, 1));
+                    int targetCell = CellArg(command.Arguments, 2);
+                    RequirePoint(targetCell, Arg(command.Arguments, 3));
+
+                    var tool = CopySettingsTool.Instance;
+                    if (tool == null) return "no CopySettingsTool";
+
+                    // The same flow as the copy-settings tool: pick a source, then drag
+                    // onto the target. OnCopySettings applies the whole settings set.
+                    tool.SetSourceObject(source.gameObject);
+                    PlayerController.Instance.ActivateTool(tool);
+
+                    // DragTool's handlers are protected in the non-publicized assemblies.
+                    var onDrag = AccessTools.Method(typeof(CopySettingsTool), "OnDragTool", new[] { typeof(int), typeof(int) });
+                    var onComplete = AccessTools.Method(typeof(CopySettingsTool), "OnDragComplete", new[] { typeof(Vector3), typeof(Vector3) });
+                    if (onDrag == null || onComplete == null) return "CopySettingsTool handlers not found";
+                    onDrag.Invoke(tool, new object[] { targetCell, 0 });
+                    onComplete.Invoke(tool, new object[] { Vector3.zero, Vector3.zero });
+                    PlayerController.Instance.ActivateTool(SelectTool.Instance);
+
+                    var copied = RequirePoint(targetCell, Arg(command.Arguments, 3));
+                    return "target=" + DescribePoint(copied);
                 }
 
                 case "log":
