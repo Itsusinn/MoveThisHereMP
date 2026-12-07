@@ -183,7 +183,7 @@ Compare-Object $a $b -Property cell,name,capacity,stored,selfDestruct,spill,allo
 3. **新进程会从头重放已有命令文件**（`_consumed` 从 0 开始）。重启前换一个新的 TestRoot，或清空命令文件。
 4. 本机会话会拦仓库里的未签名脚本（报 `未对文件进行数字签名`）：用 `powershell -NoProfile -ExecutionPolicy Bypass -File <script>`；这种调用下多命令写成一个 `-Send "a; b"` 字符串（`-File` 会把数组用逗号拼成一个参数）。
 5. 普通 `hp build` 先 `PlanScreen.CopyBuildingOrder` 再 `Activate` + `TryBuild`；少了前者 `TryBuild` 会在建好对象后抛异常（`drag` 复用已激活的工具，见 13）。返回时对象还没 `OnSpawn`（name/netId 为空、cap=Infinity），等约 0.5 s 再 `list`。`TryBuild`、`buildingOrientation`、`lastDragCell` 都是 private，必须用 `AccessTools.Method` + `Traverse`：本模组编译时用的是**未 publicize** 的游戏程序集，ONI Together 能直接调是因为它用 publicized 引用。
-6. `hp fill` 用 `Element.substance.SpawnResource(...)` + `Storage.Store(...)`（复制人交货路径，才会触发上游 `StorageStorePatch`）。**存量以主机为准**：客户端可能收到 `[StoreItemPacket] ... queued pending removal` 而显示 0（storage 包先于 spawn 包，见 §7.3）。
+6. `hp fill` 用 `Element.substance.SpawnResource(...)` + `Storage.Store(...)`（复制人交货路径，才会触发上游 `StorageStorePatch`）。**存量在会话里不跨端**，两端各存各的（§7.3）；客户端常收到 `[StoreItemPacket] ... queued pending removal` 而显示 0，只有 `hardsync` 能按主机修，测试时以主机为准。
 7. 只 unpause 主机会在约 2 s 内被处于暂停的客户端重新暂停；要跑模拟就 unpause 客户端（§4.7）。
 8. **日志时间戳是 UTC**，`mth_results.txt` 是本地时间（UTC+8）：`22:42:45` 对应日志 `14:42:45`。
 9. 加入客户端时主机会立刻保存（见 §2「加入客户端会让主机立刻保存」），本轮改动会写进存档，别忘还原。
@@ -487,7 +487,15 @@ $probe = "_tools\probe\bin\Release\net8.0\probe.dll"; $dotnet = "_tools\dotnet\d
 - 主机 `hp fill`（`Storage.Store`）后，客户端日志出现 `[StoreItemPacket] Pickupable NetId ... not yet registered; queued pending removal`，客户端 `stored` 仍为 0：上游把 storage 包发在 spawn 包之前。
 - 掉落物在客户端的生成也有同类时序问题（README 已知限制 #1）；本轮客户端出现过 11 条 `queued pending removal`（`StoreItemPacket` / `GroundItemPickedUpPacket`），与掉落物未生成有关；它是一次性入队，与 §7.1 的周期查询不是同一条链路。
 
-**处理**：不改，测试时存量以主机为准。
+2026-12-07 23:28–23:29 定向验证（`mth_now_11`，主机 + 1 客户端，cell 144496 新建搬运点）：
+
+- 主机 `hp fill 144496 "搬运点 #1" SandStone 500` → 主机 `stored=500`、`items=[SandStone/500]`；客户端在 +0.2 / +1 / +2 / +6 / +10 s 全是 `stored=0`、`items=[]`。客户端日志在填充同一秒打 `[StoreItemPacket] Pickupable NetId -356583385 not yet registered; queued pending removal`，之后再没有存量的补发。
+- 反方向：客户端 `hp fill ... Copper 300` → 客户端 `stored=300`、主机仍是 500；主机从没收到这 300。
+- 主机 `hardsync` 后：客户端变成 `stored=500`、`items=[SandStone/500]`，客户端本地那 300 Copper 消失——硬同步把主机存量复制过来，方向是主机 → 客户端。
+
+**结论**：存量（stored contents）在会话里**不跨端**，两端各存各的；只有手动 hard sync 能修，且以主机为准。`StorageItemPacket` 不是可靠的存量同步机制。
+
+**处理**：README 已知限制 8 + 测试计划新增一项；修复方案见 PLAN 的 `P1 存量同步`（本模组包或在选中/加入时按 host 重同步）。测试时存量以主机为准。
 
 ### 7.4 拆除广播：同格两个搬运点会误删幸存者（已修）
 
