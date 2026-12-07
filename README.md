@@ -235,8 +235,8 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Building removal / Auto-Drop | `HaulingPointDespawnPacket` (this mod, addressed by cell + name; ONI Together's cell + layer deconstruct is filtered for hauling points) |
 | Capacity slider | `HaulingPointStatePacket` (this mod); ONI Together's generic slider sync is suppressed for hauling points |
 | Auto-Bottle / Auto-Drop / Auto-Spill toggles | `HaulingPointStatePacket` (this mod) |
-| Stored contents | ONI Together `StorageItemPacket` (`Storage.Store` on the receiving peer) |
-| Fill meter | Drawn locally from the synced stored contents |
+| Stored contents | **Not synced today** — see known limitation 8. ONI Together's `StorageItemPacket` can arrive before the item's own spawn packet and is dropped; a manual hard sync makes the host's storage authoritative on every peer. |
+| Fill meter | Drawn from that peer's own stored contents, so it only matches while the storages match |
 | Storage filter | ONI Together `TreeFilterable` tag sync → `BuildingConfigPacket` → `StorageFilterHandler` |
 | Rename (`UserNameable`) | Host-confirmed `HaulingPointRenamePacket`, addressed by cell and previous name |
 
@@ -247,8 +247,9 @@ Each state machine has one owner; change it there rather than re-deriving its st
 3. **Matching mod versions required:** All peers must run the same versions of ONI Together and MoveThisHere, per ONI Together's protocol and mod validation.
 4. **Blueprint settings are not synced:** settings applied by the Blueprints mod are set on each peer that runs the blueprint, but not sent over the network, because stacked markers may not have matching names yet. Adjust the marker afterwards (or use copy settings) to sync them.
 5. **Unknown session role:** if ONI Together reports neither host nor client (API drift), the peer is treated as a client and one `[MoveThisHere/MP]` warning is logged. On a host this disables Auto-Drop and removal for that session.
-6. **`Lookup failed` log lines are ONI Together's, not this mod's:** in a session ONI Together periodically logs `[Registry] Lookup failed ... NetId ... not found` for network ids that exist on one peer only (entity spawn / net-id reconciliation gaps). Hauling points are not among them: a marker's NetId is deterministic (cell + prefab + object layer), removal unregisters it, and ONI Together's own `BuildingComplete.OnCleanUp` broadcast removes the client copy too. Running the same session with this mod disabled reproduces the same ids and rate, so treat the lines as log noise; they do not indicate a marker that went missing on the other peer.
+6. **`Lookup failed` log lines are ONI Together's, not this mod's:** in a session ONI Together periodically logs `[Registry] Lookup failed ... NetId ... not found` for network ids that exist on one peer only (entity spawn / net-id reconciliation gaps). Hauling points are not among them: a marker's NetId is deterministic (cell + prefab + object layer), removal unregisters it, and this mod's cell + name despawn packet removes the client copy. Running the same session with this mod disabled reproduces the same ids and rate, so treat the lines as log noise; they do not indicate a marker that went missing on the other peer.
 7. **`Target is null on SliderPatch->ShouldRoundValue` log lines are ONI Together's:** its single-slider hook is installed for every building panel and is never removed, so a hook whose marker was deleted logs this line the next time any slider is released. The capacity value is not affected, and hauling points no longer send that generic slider packet at all.
+8. **Stored contents are per-peer:** a marker only shows what was stored on that peer. Items a client stores stay local and are lost when the marker is removed or the client hard-syncs; a host's stored items do not appear on clients until a manual hard sync, which then replaces the clients' contents with the host's. The fill meter and Auto-Drop therefore count host-side contents only, and removal drops only the host's items. Verified 2026-12-07 (MEMORY §7.3).
 
 ### In-game test plan
 
@@ -269,6 +270,7 @@ Run with a host and one or two clients (two or three machines):
 - [x] Move the same marker's slider on host and client within 0.2 seconds → every peer converges on the same value. (Verified 2026-12-07: host and client edits 47 ms apart; both converged on the client's 8100 kg.)
 - [x] Host fills a marker with Auto-Drop on → disappears on both when full. (Verified 2026-12-07: client enabled Auto-Drop, host stored 9000 kg in an 8100 kg marker → gone on both.)
 - [ ] Save + reload on the host, client rejoins → settings survive.
+- [ ] Host stores items in a marker → every client shows the same contents. (Currently fails: known limitation 8. A manual hard sync repairs the host → client direction.)
 - [ ] Repeat with ONI Together **not** installed (single player) → no behaviour change, no log spam.
 
 ## License

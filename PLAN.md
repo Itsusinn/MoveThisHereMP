@@ -10,9 +10,19 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 ## 现在（Now）
 
-1. `P2` 剩余 5 项里先做能脚本化的：**重连持久化**——客户端 `quit` 后重新 join、主机重载存档，核对名称 / 容量 / 开关 / 存量（MEMORY §3.1.1 的重跑流程可直接复用）。
-2. 其余需要画面或新 harness 能力：Auto-Bottle 泵送行为；Auto-Spill 装瓶 vs 倾泻（可用世界 `dump` 判「地面元素质量 vs 瓶装物」，不必只靠肉眼）；复制设置 / 蓝图（上游 `copysettings` 只找 Building 层，搬运点在 `MovePlacer`，要先给 harness 加能选中该层的命令）。
-3. 每完成一项就更新 README 的 *In-game test plan*，把对应行勾掉。
+1. `P1` **存量同步**：先定方案（新增 host → all 的 storage-state 包，或在选中 / 加入 / 存储变化时请求 host 重同步），修完补单测、更新 README 同步覆盖表与已知限制 8，双实例验证「主机加物品 → 客机可见」和「客机加物品 → 主机可见」。
+2. `P2` 剩余 5 项里先做能脚本化的：**重连持久化**——客户端 `quit` 后重新 join、主机重载存档，核对名称 / 容量 / 开关 / 存量（MEMORY §3.1.1 的重跑流程可直接复用）。
+3. 其余需要画面或新 harness 能力：Auto-Bottle 泵送行为；Auto-Spill 装瓶 vs 倾泻（可用世界 `dump` 判「地面元素质量 vs 瓶装物」，不必只靠肉眼）；复制设置 / 蓝图（上游 `copysettings` 只找 Building 层，搬运点在 `MovePlacer`，要先给 harness 加能选中该层的命令）。
+4. 每完成一项就更新 README 的 *In-game test plan*，把对应行勾掉。
+
+## P1 存量（stored contents）不同步 — `TODO`
+
+2026-12-07 定向验证：主机 `hp fill` 后客户端 10 秒仍是 `stored=0`（`StorageItemPacket` 早于 spawn 包被丢弃）；客户端 `hp fill` 主机也看不到；只有主机 `hardsync` 能把客户端存量刷成主机的。影响：填充进度条两端不一致、客机存的物品在拆除 / 硬同步后丢失、Auto-Drop 只算主机那份。
+
+- 方案 A：新增 `HaulingPointStoragePacket`（cell + name + 物品列表，host 权威，存储变化时广播；wire 格式变化要升 `mod_info.yaml` 的 `version`）。
+- 方案 B：打开侧屏 / 加入会话时向 host 请求一次存量快照（包更小，但要处理请求节流）。
+- 验收：两端 `hp dump` 的 `items` 一致；拆除时只有 host 掉落；README 已知限制 8 与同步覆盖表改回「已同步」。
+- 证据：MEMORY §7.3。
 
 ## P2 剩余验收项 — `DOING`
 
