@@ -38,6 +38,7 @@ When ONI Together is installed, all players must run the same versions of [b]ONI
 [*][b]Removal & Auto-Drop:[/b] Items are dropped only once, by the host.
 [*][b]Settings:[/b] The capacity slider and all three toggles ([b]Auto-Bottle[/b], [b]Auto-Drop[/b], [b]Auto-Spill[/b]).
 [*][b]Renaming:[/b] Custom Hauling Point names sync across all players.
+[*][b]Stored contents:[/b] What a Hauling Point holds is mirrored to every client, including after a reconnect; the host is authoritative.
 [/list]
 
 [b]Known limitations:[/b]
