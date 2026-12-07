@@ -636,7 +636,7 @@ $probe  = 'C:\Workspace\Code\MoveThisHere\_tools\probe\bin\Release\net8.0\probe.
 
 1. `MoveThisHere/ModAssets/mod_info.yaml` 的 `version` 与本次内容一致（2.1.0 起存量同步是新 wire 格式）；`mod.yaml` 的 `description` 也更新到最新卖点。
 2. `build.cmd -Configuration Release -Test` 退出码 0：它会检查包内容、Workshop 文本不超过 8000 字节、把 `ModAssets` 复制进 `dist/MoveThisHere/`。
-3. 上传用的mod文件夹就是 `dist/MoveThisHere/`（13 个条目：两个 DLL、`mod.yaml`、`mod_info.yaml`、`preview.png`、`anim/`、`locales/`）；同内容打包在 `dist/MoveThisHere-2.1.0.zip`（约 360 KB）。
+3. 上传用的 mod 文件夹就是 `dist/MoveThisHere/`（11 个文件：两个 DLL、`mod.yaml`、`mod_info.yaml`、`preview.png`、`anim/` 3 个、`locales/` 2 个）；同内容打包在 `dist/MoveThisHere-2.1.0.zip`（约 360 KB，zip 里 13 个条目是含目录）。
 4. 描述直接从 `workshop/desc_en.txt` / `desc_zh.txt` 粘贴到上传器（BBCode，各自独立）；2.1.0 时英文 4204 字节、中文 4221 字节，都远低于 8000 字节上限。
 5. 更新的是已发布条目 `3851614451`（标题 *Move This Here (Multiplayer)*）；提醒用户不要与原版 Move This Here 同时启用。
 6. 上传前再确认包里没有第三个 DLL、`preview.png` 仍是 600×600；测试项 `Mod package` 会替你把第一点查一遍。
