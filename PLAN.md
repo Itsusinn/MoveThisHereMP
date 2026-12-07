@@ -10,19 +10,19 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 ## 现在（Now）
 
-1. `P2` 剩余 5 项里先做能脚本化的：**重连持久化**——客户端 `quit` 后重新 join、主机重载存档，核对名称 / 容量 / 开关 / 存量（MEMORY §3.1.1 的重跑流程可直接复用）。
-2. 其余需要画面或新 harness 能力：Auto-Bottle 泵送行为；Auto-Spill 装瓶 vs 倾泻（可用世界 `dump` 判「地面元素质量 vs 瓶装物」，不必只靠肉眼）；复制设置 / 蓝图（上游 `copysettings` 只找 Building 层，搬运点在 `MovePlacer`，要先给 harness 加能选中该层的命令）。
-3. 每完成一项就更新 README 的 *In-game test plan*，把对应行勾掉。
+1. 收尾最后一项：**无 ONI Together 的单机回归**（README 测试计划最后一条）——禁用 ONI Together 后跑一组 `hp` 命令，确认行为与原版一致、日志无 `[MoveThisHere/MP]` 噪音。
+2. 环境清理：确认 `_mt_backup_20261207_155202` 无需回滚后删除。
+3. 新工作按 README 的 *In-game test plan* 增补；PLAN 只留状态和链接。
 
-## P2 剩余验收项 — `DOING`
+## P2 验收项 — `DONE`
 
 前置：双实例已连接、两端 `hp status` 都是 `session=True`、模拟在跑（只 unpause 主机会被客户端重新暂停，见 MEMORY §4.7）。逐项做完就勾选并把结果写进 README 的 *In-game test plan*；写法和证据落点见 AGENTS.md。
 
-- [ ] Auto-Bottle：液体 / 气体泵场景，关闭后复制人不送瓶装物；
-- [ ] Auto-Spill：拆除时装瓶 vs 直接倾泻两种表现，双端一致；
-- [ ] 复制设置 / 蓝图应用后的筛选与开关，双端一致；
-- [ ] 主机保存 → 客户端重连（或重新加入）后，搬运点的名称、容量、开关、存量都在；
-- [ ] 客户端退出再重连，期间主机新增的搬运点能在重连后出现。
+- [x] Auto-Bottle：液体 / 气体泵场景，关闭后复制人不送瓶装物；（过滤器层面验证：`hp tags` 从 `<none>` 变为 `LiquidSource,GasSource`；复制人实际投递未观察）
+- [x] Auto-Spill：拆除时装瓶 vs 直接倾泻两种表现，双端一致；（spill=0 掉出 `Water/100` item，spill=1 铺成水，双端一致）
+- [x] 复制设置 / 蓝图应用后的筛选与开关，双端一致；（复制设置同步；蓝图按已知限制 4 不同步，本机未装 Blueprints）
+- [x] 主机保存 → 客户端重连（或重新加入）后，搬运点的名称、容量、开关、存量都在；（`Persist` 全字段保留）
+- [x] 客户端退出再重连，期间主机新增的搬运点能在重连后出现；（`Added`/`P2Test` 出现在重连客户端）
 
 **验收**：README 测试计划中所有非「多机」条目都有明确结论。
 
@@ -34,6 +34,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 | `P1` 容量双路径 | 容量改为本模组唯一写入方，上游滑块包对搬运点抑制 | MEMORY §7.2 |
 | `P1` 同格拆除误删幸存者 | 客户端过滤上游 cell + layer 广播，主机按 cell + name 补发 | MEMORY §7.4 |
 | `P1` 存量不同步 | 新增 host 权威 `HaulingPointStoragePacket`：存储变化广播、请求应答、加入补拉；客机本地存储被主机快照覆盖；`mod_info.yaml` → 2.1.0 | MEMORY §3.9、§7.3 |
+| `P2` 剩余验收五项 | 重连持久化与期间新增点、Auto-Spill 装瓶 vs 倾泻、Auto-Bottle 过滤器、复制设置同步；harness 新增 `tags`/`copy`/prefab `fill` | MEMORY §3.10 |
 | `P2` 脚本化验收五项 | 同格堆叠、同名拒绝、实心格、0.2 s 并发改容量、拖一排（含同格重复拖拽），双端一致 | MEMORY §3.8 |
 | `P2` 已验证子集 | world transfer 带出全部点、容量 / 开关同步、Remove、Auto-Drop、dump diff | MEMORY §3.6 |
 | `P3` 双实例脚本 | `launch-two-instances.ps1`、`harness.ps1`、模组侧 `Dev/` harness | MEMORY §3.6 |
