@@ -451,6 +451,9 @@ namespace MoveThisHere
             HaulingPoint haulingPoint = GetComponent<HaulingPoint>();
             string key = haulingPoint != null ? HaulingPointNet.NameOf(haulingPoint) : string.Empty;
 
+            // ONI Together's cell + layer deconstruct cannot address one of two
+            // stacked markers; UpstreamDeconstructPatch replaces it with cell + name
+            // on both ends, so this packet is the authoritative removal.
             LocalDeconstruct(dropContents: true);
             HaulingPointNet.BroadcastDespawn(cell, key);
         }

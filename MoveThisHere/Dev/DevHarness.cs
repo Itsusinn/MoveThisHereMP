@@ -133,7 +133,7 @@ namespace MoveThisHere.Dev
             switch (command.Verb)
             {
                 case "help":
-                    return "help | status | list [cell] | dump [name] | build <cell> | "
+                    return "help | status | list [cell] | dump [name] | build <cell> [drag] | "
                          + "cap <cell> <name|-> <kg> | toggle <cell> <name|-> bottle|drop|spill <0|1> | "
                          + "rename <cell> <name> <new> | remove <cell> <name> | "
                          + "fill <cell> <name> <element> <kg> | select <cell> <name> | log <text>";
@@ -173,7 +173,11 @@ namespace MoveThisHere.Dev
                 {
                     if (!InGame()) return "not in game";
                     int cell = CellArg(command.Arguments, 0);
-                    return Build(cell);
+                    // "drag" continues the drag the previous build started: TryBuild
+                    // then skips the same cell/orientation, exactly as a drag does.
+                    bool keepDragCell = command.Arguments.Length > 1
+                        && string.Equals(command.Arguments[1], "drag", StringComparison.OrdinalIgnoreCase);
+                    return Build(cell, keepDragCell);
                 }
 
                 case "cap":
@@ -296,7 +300,7 @@ namespace MoveThisHere.Dev
             }
         }
 
-        private static string Build(int cell)
+        private static string Build(int cell, bool keepDragCell)
         {
             var def = Assets.GetBuildingDef(HaulingPointConfig.Id);
             if (def == null) return "no HaulingPoint def";
@@ -307,22 +311,31 @@ namespace MoveThisHere.Dev
 
             var before = new HashSet<HaulingPoint>(SortedPoints(null));
 
-            // The same steps a click performs: select the building in the plan
-            // screen (BuildTool's post-processing reads the priority and the
-            // product info panel from there), activate the tool, then the private
-            // TryBuild. Reflection is required for TryBuild because the mod is
-            // compiled against the non-publicized game assembly.
-            try { PlanScreen.Instance?.CopyBuildingOrder(def, "DEFAULT_FACADE"); }
-            catch (Exception e) { Debug.LogWarning("[MoveThisHere/Dev] plan screen selection failed: " + e); }
-
             var tryBuild = AccessTools.Method(typeof(BuildTool), "TryBuild", new[] { typeof(int) });
             if (tryBuild == null) return "BuildTool.TryBuild not found";
 
-            var elements = new List<Tag> { SimHashes.Unobtanium.CreateTag() };
-            tool.Activate(def, elements, "DEFAULT_FACADE");
             var traverse = Traverse.Create(tool);
+            // A continued drag must not re-activate the tool: Activate resets the
+            // drag cell, and TryBuild would then build the same cell a second time.
+            bool active = keepDragCell && traverse.Field("def").GetValue<BuildingDef>() == def;
+            if (!active)
+            {
+                // The same steps a click performs: select the building in the plan
+                // screen (BuildTool's post-processing reads the priority and the
+                // product info panel from there), activate the tool, then the private
+                // TryBuild. Reflection is required for TryBuild because the mod is
+                // compiled against the non-publicized game assembly.
+                try { PlanScreen.Instance?.CopyBuildingOrder(def, "DEFAULT_FACADE"); }
+                catch (Exception e) { Debug.LogWarning("[MoveThisHere/Dev] plan screen selection failed: " + e); }
+
+                var elements = new List<Tag> { SimHashes.Unobtanium.CreateTag() };
+                tool.Activate(def, elements, "DEFAULT_FACADE");
+                traverse = Traverse.Create(tool);
+                // A fresh click starts with no previous drag cell.
+                traverse.Field("lastDragCell").SetValue(-1);
+            }
+
             traverse.Field("buildingOrientation").SetValue(Orientation.Neutral);
-            traverse.Field("lastDragCell").SetValue(-1);
 
             string warning = null;
             try { tryBuild.Invoke(tool, new object[] { cell }); }

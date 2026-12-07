@@ -46,6 +46,9 @@ namespace MoveThisHere
             // Keep HaulingPointStatePacket the only writer of the capacity slider;
             // ONI Together's generic slider path duplicates it (see the patch file).
             HaulingPointSliderPatch.Apply(harmony);
+            // Our removal is addressed by cell + name; ONI Together's cell + layer
+            // deconstruct broadcast deletes the wrong marker on a stacked cell.
+            UpstreamDeconstructPatch.Apply(harmony);
         }
 
         [HarmonyPatch(typeof(Localization), "Initialize")]
@@ -209,4 +212,3 @@ namespace MoveThisHere
         }
     }
 }
-
