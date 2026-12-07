@@ -116,6 +116,13 @@ MoveThisHere 在「单机双实例 LAN 联机」实测之后，还需要做的�
 
 前置：双实例已连接、**主机未暂停**（空格恢复）、复制人处于工作时间。逐项做完就勾选并把结果写进 README 的 *In-game test plan*。
 
+本轮已加入脚本化驱动（`scripts/harness.ps1`、`hp` 命令），下列条目先尝试用命令 + 两端 `hp dump` diff 复现；只有「面板是否刷新、动画、掉落物出现时机」这类必须看画面的项再人工确认。
+
+**本轮脚本实测（2026-12-07，`夹层` 存档，主机+1 客户端）**：
+
+- 已验证：加入客户端后 world transfer 带出全部 5 个搬运点且 netId 一致；客户端改容量、开 Auto-Bottle → 主机一致；客户端 Remove → 双端消失；主机开 Auto-Drop 并灌满 → 双端同时消失；两端 `hp dump` 的 `.points` 无差异；日志无 `[MoveThisHere/MP]` 警告。
+- 未覆盖（仍需手测或下次脚本）：同格堆叠、同格同名拒绝、0.2 s 内双端同时改容量、拖一排、实心格拒绝、Auto-Spill 装瓶/倾泻、复制设置/蓝图、断线重连后的持久化。
+
 - [ ] 同格堆叠两个搬运点：各自改容量、拆除其中一个，另一个保持设置且双端仍在；
 - [ ] 同格同名：第二个改名成相同的名字应被拒绝；
 - [ ] 0.2 秒内主机与客户端同时改容量 → 双端收敛到同一个值；
@@ -131,15 +138,16 @@ MoveThisHere 在「单机双实例 LAN 联机」实测之后，还需要做的�
 
 ---
 
-## P3 把双实例启动方式固化进仓库 — `TODO`
+## P3 把双实例启动方式固化进仓库 — `DONE`
 
 现在配方只写在 `AGENTS.md` 和临时目录的脚本里（`%TEMP%\launch_oni_pair.ps1`，可能被清理）。
 
-- [ ] 把脚本整理成 `scripts/launch-two-instances.ps1`（参数化游戏路径、日志目录、是否重建 junction）；
-- [ ] README 增加一小节“本机联机测试”指向该脚本；
-- [ ] 脚本不写入任何存档或模组目录，只启动进程。
+- [x] `scripts/launch-two-instances.ps1`（参数化游戏路径、测试目录、存档、端口、丢包、KLEI_ROOT、junction）；
+- [x] `scripts/harness.ps1` 发命令 / 等结果 / 看尾部；
+- [x] README 的 *Scripted in-game testing* 一节指向两者并列出 `hp` 命令表；
+- [x] 脚本不写入任何存档或模组目录，只启动进程。
 
-**验收**：新机器按 README 一条命令能起两个实例并进入 LAN 大厅。
+**验收**：新机器按 README 一条命令能起两个实例并进入 LAN 大厅。**待实测**：脚本第一次真跑（本机执行策略会拦仓库内的未签名脚本，需 `powershell -ExecutionPolicy Bypass -File`）。
 
 ---
 

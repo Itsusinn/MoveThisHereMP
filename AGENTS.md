@@ -16,11 +16,13 @@ This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is nat
 MoveThisHere.sln                      solution with the mod and both test programs
 MoveThisHere/                         the mod project (C#, netstandard2.1, LangVersion 9.0)
   Multiplayer/                        ONI Together integration (packets, Harmony patches, MP wrapper)
+  Dev/                                file-driven test harness, dormant unless MOVETHISHERE_TEST_DIR is set
   lib/ONI_Together_API.dll            vendored API assembly, shipped with the mod
   ModAssets/                          every non-code file shipped with the mod: mod.yaml, mod_info.yaml, preview.png, anim/, locales/ (en.po, zh.po)
 tests/MoveThisHere.Tests/             net8.0 console app: checks the packaged dist/ folder, packet compatibility and the Workshop text budget
 tests/MoveThisHere.Multiplayer.Tests/ net8.0 console app: links production MP sources and runs them against a simulated game (GameFixture.cs)
 workshop/                             desc_en.txt / desc_zh.txt, Steam Workshop descriptions (not shipped)
+scripts/                              launch-two-instances.ps1 + harness.ps1 (scripted in-game tests)
 dist/MoveThisHere/                    build output: this folder is the mod, copy it into the game's mods folder (git-ignored)
 _tools/                               local .NET SDK, reference assemblies, caches, scratch tools (git-ignored)
 Oxygen_Not_Included_Together/         local checkout of the ONI Together mod + API source, reference only (git-ignored)
@@ -67,6 +69,8 @@ The local install is a repack with a path-keyed single-instance check, and a bar
 
 3. Host: MULTIPLAYER -> Host Game -> LAN -> Start Hosting (LiteNetLib on 8080, TCP file transfer on 8081).
    Client: MULTIPLAYER -> LAN -> `127.0.0.1:8080` -> Join LAN address. Both instances share one emulated Steam account, so Steam lobbies do not work between them; LAN does.
+
+Prefer the scripted path when a check does not need real mouse input: `scripts/launch-two-instances.ps1` starts both instances with the harness variables and the auto host/join flow, and `scripts/harness.ps1` sends commands and reads results (`hp list`, `hp cap`, `hp remove`, `hp dump`, plus ONI Together's `build`/`dig`/`sandbox`/`dump`). See the README section *Scripted in-game testing* and MEMORY.md §9. If the machine refuses to run unsigned local scripts, invoke them as `powershell -NoProfile -ExecutionPolicy Bypass -File <script>`.
 
 Pitfalls learned the hard way:
 

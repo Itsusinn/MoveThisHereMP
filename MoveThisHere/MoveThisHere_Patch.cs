@@ -4,6 +4,7 @@ using HarmonyLib;
 using KMod;
 using UnityEngine;
 using System.IO;
+using MoveThisHere.Dev;
 using MoveThisHere.Multiplayer;
 using ONI_Together_API.Networking;
 using static Localization;
@@ -20,6 +21,11 @@ namespace MoveThisHere
         public override void OnAllModsLoaded(Harmony harmony, IReadOnlyList<Mod> mods)
         {
             base.OnAllModsLoaded(harmony, mods);
+
+            // Dev-only file harness, dormant unless MOVETHISHERE_TEST_DIR was set
+            // before launch. Started before the multiplayer early-out so single
+            // player tests work with ONI Together absent.
+            DevHarness.Init();
 
             if (!MP.Present) return;
 
