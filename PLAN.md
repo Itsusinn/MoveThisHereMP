@@ -67,7 +67,7 @@ MoveThisHere 在「单机双实例 LAN 联机」实测之后，还需要做的�
 
 ---
 
-## P1 核查双重配置同步 — `TODO`
+## P1 核查双重配置同步 — `DONE`
 
 **现象**：客户端日志里出现
 
@@ -87,7 +87,28 @@ MoveThisHere 在「单机双实例 LAN 联机」实测之后，还需要做的�
 3. 复查本轮单机时出现的 27 条 `Target is null on SliderPatch->ShouldRoundValue defaulting to false`（每次打开/改容量面板 5–6 条，另一次会话未复现），判断是否与这条通用路径有关。
 4. 若确认重复：在本模组侧去掉与 ONI Together 重叠的字段同步，或明确“以本模组为准”并抑制回声。
 
-**验收**：README 的 *Sync coverage* 表能准确写清每个字段由谁同步；若存在冲突，代码或文档二选一给出结论。
+**结论（2026-12-07，`ONI_Together.dll` IL + 双实例日志 + 单元测试）**：
+
+1. **通用路径确实覆盖搬运点的容量。** `SingleSliderSideScreen_SetTarget_Patch.Postfix` 给侧屏每个滑块的 `onReleaseHandle` / `numberInput.onEndEdit` 挂了钩子；松手或回车时走 `Send` → `SideScreenSyncHelper.SyncSliderChange`，发出 `BuildingConfigPacket`（`ConfigHash = "Slider"`、`ConfigType = SliderIndex`）；对端 `BuildingConfigHandlerRegistry` → `SliderControlHandler.TryApplyConfig` → `ISingleSliderControl.SetSliderValue`。搬运点实现 `ISingleSliderControl`，所以被这条路径命中。
+2. **只覆盖容量，不覆盖三个开关和筛选器。**
+   - 三个用户菜单开关没有任何 handler：`MiscBuildingHandler` 的 `BottleEmptierAllowManualPump` 只作用于 `BottleEmptier` 组件，`HaulingPoint` 不是 `BottleEmptier`。
+   - 筛选器由 ONI Together 的 `TreeFilterable.AddTagToFilter/RemoveTagFromFilter` → `StorageFilterAdd/Remove` → `StorageFilterHandler` 同步；本模组从不写筛选器标签，因此那是唯一路径，不构成重复。
+3. **重复应用存在：同值重复不改变结果，但上游钩子有真实副作用。** 两条路径携带同一个容量值，本模组 `ApplyNetworkState` 对相同值提前返回，所以值本身收敛；问题在次数与污染：
+   - 上游每次 `SetTarget` 都 `remove+add` 一个新的闭包委托，`UnityEvent.Remove` 比较闭包对象，旧 handler 永远删不掉 → 一次松手按累积数发 1..N 个包。日志实测：客户端 12:01:23 收到 2 条、12:01:33 收到 20 条，全部是同一个 `MarkerA`。
+   - 旧 handler 捕获旧 target：target 被删除（Auto-Drop 自毁、拆除）后，下一次任意滑块松手就会打印 `Target is null on SliderPatch->ShouldRoundValue defaulting to false`——单机那 27 条就是同一机制（原日志已被覆盖，无法逐条复核），与本模组无关；target 还活着但滑块已被复用给别的建筑时，会把当前滑块值写给旧目标，属于真实的值污染。
+   - 每条收到的包还会 `RefreshSideScreenIfOpen`（`Select(null)` + `Select(target)`），继续为下一次 `SetTarget` 累加钩子。
+4. **处理：容量以本模组为唯一写入方。** `Multiplayer/HaulingPointSliderPatch.cs` 在 `OnAllModsLoaded` 里按名字给 `SingleSliderSideScreen_SetTarget_Patch.Send` 加 prefix，target 有 `HaulingPoint` 时返回 false（其它建筑保持上游行为）；`HaulingPointNet.ApplyState` 在应用远端状态后对已选中的搬运点重新 Select 一次，保证打开的侧屏照旧刷新。
+
+**验收**：README 的 *Sync coverage* 表已逐字段写清归属；新增单元测试 `Generic slider sync is suppressed for hauling points only`；`build.cmd -Configuration Release -Test` 通过。
+
+**双实例实测（2026-12-07，LAN 127.0.0.1:8080，`测试` 存档）**：
+
+- 两端各打开同一个 `搬运点 #1` 的侧屏（初始 425 千克、存储 425/425）。
+- 主机拖滑块 → 主机 9480.1 千克；客户端侧屏未重开即显示 `9480` / `库存容量: 9.5吨`，滑块位置同步。
+- 客户端拖滑块 → 客户端 3936.1 千克；主机侧屏未重开即显示 `3936` / `库存容量: 3936千克`，两端一致。
+- 两次滑块操作期间两端都没有出现搬运点的 `BuildingConfigPacket`（主机 `Handled by registry` 计数为 0，客户端最后一条搬运点记录停留在测试前的筛选器操作）；客户端切换一次筛选器仍产生 1 条 `Handled by registry for 搬运点 #1`，说明只抑制了滑块、筛选器同步未受影响。
+- 主机日志在滑块松手时出现 `Target is null on SliderPatch->ShouldRoundValue`（13:52:12），是上游旧钩子的日志；对应包已被我们的 prefix 拦下，客户端没有收到。
+- 无 `[MoveThisHere/MP] side screen refresh failed` 警告。
 
 ---
 

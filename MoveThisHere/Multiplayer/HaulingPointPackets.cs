@@ -37,8 +37,10 @@ namespace MoveThisHere.Multiplayer
 
 	/// <summary>
 	/// Building settings for one HaulingPoint (capacity slider + the three user
-	/// menu toggles). ONI Together's generic side-screen sync does not cover the
-	/// custom slider or our toggles, so we carry them ourselves.
+	/// menu toggles). ONI Together's generic side-screen sync sees the slider as an
+	/// <c>ISingleSliderControl</c>, but not our user-menu toggles, and its slider hook
+	/// duplicates every edit; <see cref="HaulingPointSliderPatch"/> therefore
+	/// suppresses that path and this packet is the only writer for both.
 	/// </summary>
 	public sealed class HaulingPointStatePacket : IPacket
 	{

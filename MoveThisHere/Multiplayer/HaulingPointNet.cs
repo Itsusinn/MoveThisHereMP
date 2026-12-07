@@ -120,11 +120,36 @@ namespace MoveThisHere.Multiplayer
 			try { point.ApplyNetworkState(packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle); }
 			finally { MP.Applying = wasApplying; }
 
+			RefreshSideScreenIfOpen(point, packet.Sender);
+
 			if (MP.Role == SessionRole.Host)
 			{
 				// The origin may already have applied another host update.
 				PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable);
 			}
+		}
+
+		/// <summary>
+		/// ONI Together used to repaint an open side screen when its generic slider
+		/// packet arrived. That packet is suppressed for hauling points, so do it here:
+		/// re-select the marker when its panel is open so a setting from another peer
+		/// shows up in the slider and number field without reopening the panel. The
+		/// author of an edit already displays the value it just set.
+		/// </summary>
+		private static void RefreshSideScreenIfOpen(HaulingPoint point, ulong sender)
+		{
+			if (sender == MP.LocalId) return;
+
+			try
+			{
+				var selectable = point.GetComponent<KSelectable>();
+				if (selectable == null || SelectTool.Instance == null) return;
+				if (SelectTool.Instance.selected != selectable) return;
+
+				SelectTool.Instance.Select(null, true);
+				SelectTool.Instance.Select(selectable, true);
+			}
+			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] side screen refresh failed: " + e); }
 		}
 
 		public static void RequestRename(HaulingPoint point, string name)

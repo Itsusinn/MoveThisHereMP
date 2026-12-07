@@ -16,6 +16,7 @@ Run("Removing two stacked markers quickly sends one request per marker", Stacked
 Run("Concurrent host and client settings converge on every peer", ConcurrentSettings);
 Run("Debounced client edit survives an intervening broadcast", ClientEditDuringDebounce);
 Run("Debounced host edit is committed locally as well as broadcast", HostEditDuringDebounce);
+Run("Generic slider sync is suppressed for hauling points only", GenericSliderSuppressed);
 return failures == 0 ? 0 : 1;
 
 void Run(string name, Action test)
@@ -268,6 +269,16 @@ static void HostEditDuringDebounce()
     peers.Flush(1, at: 10.31f);
     peers.Deliver();
     Equal((200f, 200f, 200f), peers.Capacities, "Final peer settings");
+}
+
+static void GenericSliderSuppressed()
+{
+    var marker = new UnityEngine.GameObject("Vacuum", 293.15f, new HaulingPoint(4, "Marker"));
+    var other = new UnityEngine.GameObject("Vacuum", 293.15f, null);
+
+    Equal(false, HaulingPointSliderPatch.Prefix(marker), "Slider config suppressed for a hauling point");
+    Equal(true, HaulingPointSliderPatch.Prefix(other), "Slider config kept for another building");
+    Equal(true, HaulingPointSliderPatch.Prefix(null), "Null target falls through to ONI Together");
 }
 
 static void Equal<T>(T expected, T actual, string field)
