@@ -284,7 +284,7 @@ Run with a host and one or two clients (two or three machines):
 - [x] Save + reload on the host, client rejoins → settings survive. (Verified 2026-12-07: host saved during a client join; after killing both and loading the save, `Persist` kept 4321 kg / spill / bottle / 500 kg contents and `Added`/`P2Test` were still present with their names, capacities and contents, identical on both peers.)
 - [x] Client leaves, the host adds markers meanwhile, the client rejoins → the new markers appear. (Verified 2026-12-07: `Added` (146397) and `P2Test` (146400), created while one client was gone, appeared on the rejoined client with their settings and contents.)
 - [x] Host stores items in a marker → every client shows the same contents. (Verified 2026-12-07: 500 kg SandStone appeared on the client within a second; a fresh client got it on rejoin through the contents request; a solid and a liquid both synced.)
-- [ ] Repeat with ONI Together **not** installed (single player) → no behaviour change, no log spam.
+- [x] Repeat with ONI Together **not** installed (single player) → no behaviour change, no log spam. (Verified 2026-12-07: ONI Together disabled in `mods.json`, so only 3 mods loaded and no `Loading MOD dll: ONI_Together.dll`; in a loaded save the harness reported `role=Solo session=False`, build / rename / capacity / toggles / fill / tags / copy / remove all worked, and the log had zero `[MoveThisHere/MP]` lines.)
 
 ## License
 
