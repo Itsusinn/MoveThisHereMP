@@ -52,6 +52,16 @@ namespace MoveThisHere
             // Contents are sent as a whole marker state; the per-item packet is dropped
             // on receivers whenever it arrives before the item's spawn packet.
             UpstreamStoragePatch.Apply(harmony);
+
+            // Item identity and drop snapshots need the game and ONI Together's
+            // internal NetworkIdentity. Without them the old contents path still runs.
+            ItemSync.NetIds = NetworkIdentitySync.TryCreate();
+            if (ItemSync.NetIds != null)
+            {
+                ItemSync.CaptureCell = ItemDropSync.CaptureCellItems;
+                ItemSync.ApplyDropped = ItemDropSync.ApplyDroppedItems;
+            }
+
             StorageSync.Init();
         }
 

@@ -454,8 +454,15 @@ namespace MoveThisHere
             // ONI Together's cell + layer deconstruct cannot address one of two
             // stacked markers; UpstreamDeconstructPatch replaces it with cell + name
             // on both ends, so this packet is the authoritative removal.
+            var before = ItemSync.CaptureCell != null ? ItemSync.CaptureCell(cell) : null;
             LocalDeconstruct(dropContents: true);
-            HaulingPointNet.BroadcastDespawn(cell, key);
+
+            // DropAll has put the real items on the cell; send only what it added or
+            // grew, so clients adopt the host's NetIds instead of their local copy
+            // (which may have been numbered for a different cell).
+            var after = ItemSync.CaptureCell != null ? ItemSync.CaptureCell(cell) : null;
+            var dropped = ItemDropSync.Diff(before, after);
+            HaulingPointNet.BroadcastDespawn(cell, key, dropped);
         }
 
         /// <summary>Client: the host already removed it, so just drop our copy.</summary>

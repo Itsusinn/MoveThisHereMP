@@ -297,6 +297,27 @@ namespace MoveThisHere.Dev
                     return string.Format(CultureInfo.InvariantCulture, "stored={0:F3}", storage.MassStored());
                 }
 
+                case "store":
+                {
+                    if (!InGame()) return "not in game";
+                    int cell = CellArg(command.Arguments, 0);
+                    var point = RequirePoint(cell, Arg(command.Arguments, 1));
+                    int itemCell = CellArg(command.Arguments, 2);
+                    var item = FirstGroundItem(itemCell);
+                    if (item == null) return "no item at cell " + itemCell;
+                    var storage = point.GetComponent<Storage>();
+                    if (storage == null) return "no Storage";
+
+                    // The same Storage.Store call a duplicant's delivery ends in;
+                    // only how the item reached this point differs.
+                    string prefab = item.name;
+                    var primary = item.GetComponent<PrimaryElement>();
+                    float mass = primary != null ? primary.Mass : 0f;
+                    storage.Store(item, true, false, true, false);
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "stored {0} {1:F3} => stored={2:F3}", prefab, mass, storage.MassStored());
+                }
+
                 case "select":
                 {
                     if (!InGame()) return "not in game";
@@ -457,6 +478,22 @@ namespace MoveThisHere.Dev
                 throw new ArgumentException("no hauling point at cell " + cell
                     + (string.IsNullOrEmpty(key) || key == "-" ? string.Empty : " named \"" + key + "\""));
             throw new ArgumentException(matches.Count + " hauling points at cell " + cell + " match; pass the exact name");
+        }
+
+        /// <summary>First pickupable lying on a cell, through the same layer list the game sweeps from.</summary>
+        private static GameObject FirstGroundItem(int cell)
+        {
+            if (!Grid.IsValidCell(cell)) throw new ArgumentException("invalid cell " + cell);
+
+            var head = Grid.Objects[cell, (int)ObjectLayer.Pickupables];
+            var pickupable = head != null ? head.GetComponent<Pickupable>() : null;
+            var item = pickupable != null ? pickupable.objectLayerListItem : null;
+            while (item != null)
+            {
+                if (item.gameObject != null) return item.gameObject;
+                item = item.nextItem;
+            }
+            return null;
         }
 
         private static string DescribePoint(HaulingPoint point)

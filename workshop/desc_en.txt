@@ -43,7 +43,6 @@ When ONI Together is installed, all players must run the same versions of [b]ONI
 
 [b]Known limitations:[/b]
 [list]
-[*][b]Dropped items visibility:[/b] Items dropped on removal rely on ONI Together's spawn sync. If a client does not see them, run a manual [b]hard sync[/b].
 [*][b]Multiple Hauling Points on one cell:[/b] Stacked markers on the same cell are identified by name. Give them distinct names, and if a rename is still syncing, wait a moment before changing their settings.
 [/list]
 

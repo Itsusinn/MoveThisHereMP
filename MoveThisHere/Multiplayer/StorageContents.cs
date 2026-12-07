@@ -29,14 +29,16 @@ namespace MoveThisHere.Multiplayer
 					Prefab = item.PrefabID().ToString(),
 					Mass = primary.Mass,
 					Temperature = primary.Temperature,
+					NetId = ItemSync.NetIds != null ? ItemSync.NetIds.Get(item) : 0,
 				});
 			}
 		}
 
 		/// <summary>
-		/// Rebuild the marker's storage from the host's list. Existing items are removed
-		/// without dropping them in the world; the respawned copies keep the deterministic
-		/// item NetId ONI Together's registry already knows.
+		/// Rebuild the marker's storage from the host's list, reusing the object the
+		/// client already has under each host NetId. That object may be a stale ground
+		/// copy left where the item was picked up; adopting it removes the copy instead
+		/// of adding a second, differently-numbered stack next to it.
 		/// </summary>
 		internal static void Replace(HaulingPoint point, List<HaulingPointStoragePacket.Item> items)
 		{
@@ -47,12 +49,25 @@ namespace MoveThisHere.Multiplayer
 			MP.Applying = true;
 			try
 			{
+				if (ItemSync.NetIds == null)
+				{
+					ReplaceLocally(storage, items, point);
+					return;
+				}
+
+				// Contents the host no longer lists (including a stale local copy) go away.
+				var keep = new HashSet<int>();
+				foreach (var item in items)
+					if (item.NetId != 0) keep.Add(item.NetId);
+
 				if (storage.items != null)
 				{
 					for (int i = storage.items.Count - 1; i >= 0; i--)
 					{
 						var existing = storage.items[i];
 						if (existing == null) continue;
+						int id = ItemSync.NetIds.Get(existing);
+						if (id != 0 && keep.Contains(id)) continue;
 						storage.Remove(existing, false);
 						if (existing != null) Util.KDestroyGameObject(existing);
 					}
@@ -61,11 +76,63 @@ namespace MoveThisHere.Multiplayer
 				Vector3 position = Grid.CellToPosCCC(Grid.PosToCell(point), Grid.SceneLayer.Ore);
 				foreach (var item in items)
 				{
-					var spawned = Spawn(item, position);
-					if (spawned != null) storage.Store(spawned, true, false, false, false);
+					GameObject go = item.NetId != 0 ? ItemSync.NetIds.Find(item.NetId) : null;
+					if (go != null)
+					{
+						var pickupable = go.GetComponent<Pickupable>();
+						var owner = pickupable != null ? pickupable.storage : null;
+						if (owner == storage)
+						{
+							Apply(item, go);
+							continue;
+						}
+
+						// A ground ghost or another container: take the object over rather
+						// than spawning a second one with the same NetId.
+						if (owner != null) owner.Remove(go, false);
+					}
+					else
+					{
+						go = Spawn(item, position);
+						if (go == null) continue;
+						if (item.NetId != 0) ItemSync.NetIds.Set(go, item.NetId);
+					}
+
+					Apply(item, go);
+					if (!storage.items.Contains(go)) storage.Store(go, true, false, false, false);
 				}
 			}
 			finally { MP.Applying = wasApplying; }
+		}
+
+		/// <summary>Old behaviour for peers without ONI Together: rebuild from scratch.</summary>
+		private static void ReplaceLocally(Storage storage, List<HaulingPointStoragePacket.Item> items, HaulingPoint point)
+		{
+			if (storage.items != null)
+			{
+				for (int i = storage.items.Count - 1; i >= 0; i--)
+				{
+					var existing = storage.items[i];
+					if (existing == null) continue;
+					storage.Remove(existing, false);
+					if (existing != null) Util.KDestroyGameObject(existing);
+				}
+			}
+
+			Vector3 position = Grid.CellToPosCCC(Grid.PosToCell(point), Grid.SceneLayer.Ore);
+			foreach (var item in items)
+			{
+				var spawned = Spawn(item, position);
+				if (spawned != null) storage.Store(spawned, true, false, false, false);
+			}
+		}
+
+		private static void Apply(HaulingPointStoragePacket.Item item, GameObject go)
+		{
+			var primary = go.GetComponent<PrimaryElement>();
+			if (primary == null) return;
+			primary.Mass = Mathf.Max(0.001f, item.Mass);
+			if (item.Temperature > 0f) primary.Temperature = item.Temperature;
 		}
 
 		private static GameObject Spawn(HaulingPointStoragePacket.Item item, Vector3 position)

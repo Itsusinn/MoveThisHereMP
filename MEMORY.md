@@ -43,7 +43,7 @@
 | `mods.json` | `Documents\Klei\OxygenNotIncluded\mods\mods.json` |
 | 云存档 | `Documents\Klei\OxygenNotIncluded\cloud_save_files\76561198281338889\<colony>\<colony>.sav` |
 
-版本（2026-12-07 验证；游戏或上游更新后要重核）：ONI `U60-766087-SCRPAN`；ONI Together `0.8.1_1-alpha`；MoveThisHere `2.1.0`。
+版本（2026-12-08 验证；游戏或上游更新后要重核）：ONI `U60-766087-SCRPAN`；ONI Together `0.8.1_1-alpha`；MoveThisHere `2.2.0`。
 双实例共享同一个 Steam 模拟账号（`76561198281338889` 由测试环境伪造），所以 Steam 大厅不可用，联机统一走 **LAN 127.0.0.1:8080**（文件传输 8081）。
 
 junction 不存在时：`cmd /c mklink /J C:\Games\ONI2 "<game>"`；`scripts/launch-two-instances.ps1` 会自动建（`-RecreateJunction` 重建）。
@@ -155,6 +155,7 @@ toggle <cell> <name|-> bottle|drop|spill <0|1>
 rename <cell> <name> <new>
 remove <cell> <name>
 fill <cell> <name> <element|prefab> <kg>
+store <cell> <name> <itemCell>
 select <cell> <name>
 tags <cell> <name>
 copy <srcCell> <srcName> <dstCell> <dstName>
@@ -217,7 +218,7 @@ Compare-Object $a $b -Property cell,name,capacity,stored,selfDestruct,spill,allo
 - 侧屏是否真的重绘（`hp select` 只保证面板被选中）。
 - 放置 / 拆除动画，Auto-Spill 的装瓶 vs 倾泻外观。
 - Chat 窗口、`Shift+F1` 网络统计、「模组差异」弹窗。
-- 掉落物在客户端出现的**时机**（README 已知限制 #1）。
+- 掉落物在客户端出现的**时机**（2.2.0 起由 despawn 快照同步，见 §3.13；动画/视觉仍要看）。
 
 ### 3.8 验收补测（2026-12-07 晚）
 
@@ -295,6 +296,68 @@ hp dump final                                         # 两端 diff .points
 - 在存档里依次执行 build / rename / cap / toggle(bottle, spill) / fill / list / tags / copy / remove，全部正常；`hp tags` 在 bottle=0 时仍是 `LiquidSource,GasSource`。
 - 日志 0 条 `[MoveThisHere/MP]`、0 个 NullReference / 未处理异常（只有一条自己把 `hp copy` 指到空格子产生的 `ArgumentException`，是 harness 的正常报错）。
 - 收尾：杀进程 → 还原 `mods.json`（ONI Together 重新启用）、colony（22 文件，`夹层.sav` 1463117 @ 22:27:11）与本地 DLL。
+
+### 3.12 掉落物的客户端身份（2026-12-08，修复前，当时是 README 已知限制 #1）
+
+环境同 §3.8；TestRoot `%TEMP%\mth_drop_4`，主机 + 1 客户端，干净存档（`夹层.sav` 1463117 @ 22:27:11）。新增 `hp store` 命令（`Dev/DevHarness.cs`，直接调 `Storage.Store`，即复制人交货的终点），这样不用等筛选器/复制人就能测“地面物品搬进搬运点”。
+
+| 动作 | 主机 `items` | 客户端 `items` |
+|---|---|---|
+| 起点：144496 地面 Cuprite 172.483 | 144496 = 2026525029 | 同 |
+| `hp store 144495 - 144496` | 144496 空；144495 stored=172.483 | 144496 仍 = 2026525029（幽灵）；144495 stored=172.483 |
+| `hp remove 144495 -` | 144495 = 2026755597 | 144495 = 2026755597 |
+| `hp store 144490 - 144495` | 144495 空；144490 stored=861.441 | 144495 仍 = 2026755597（幽灵）；144490 stored=861.441 |
+| `hp remove 144490 -` | 144490 = **2026755597** | 144490 = **2142679000**；144495 幽灵 = 2026755597 |
+| 主机 `hardsync` | — | 144490 = 2026755597；144495 空 |
+
+结论：
+
+- `Storage.DropAll` 只是把存储里的对象放回世界，不触发 `Pickupable.OnSpawn`；ONI Together 的 `SpawnPrefabPacket` 只从 OnSpawn / `SpawnUtils` 发，所以主机从不广播“掉落”。
+- 客户端看到的是 `HaulingPointStoragePacket` 在目标格本地重建的副本，NetId 由 `NetIdHelper.GetDeterministicEntityId`（prefab + cell + mass + temp）算出；主机物品保留它在原格注册时的 NetId。两者只在主机物品的 NetId 也恰好按目标格算出时相同（物品直接在点上生成，或在点上合并）。
+- 客户端在原格的地面副本因为 `UpstreamStoragePatch` 跳过搬运点的 `StorageItemPacket` 而不会被清掉，所以存储期间就出现重影，拆除后继续留在原格。
+- 首次 `remove 144495` 两端一致：物品在 144495 与原有的 Cuprite 合并成 861.441，NetId 也变成该格的 2026755597；`remove 144490` 才暴露出原格在 144495 的分叉。
+- `hardsync` 后用主机存档重建客户端，NetId 与幽灵都恢复正确；修复前 desc 的临时处理办法（hard sync）有效。
+
+可重复命令（干净存档，两端 session=True）：
+
+```powershell
+hp build 144495
+hp store 144495 - 144496      # 主机；客户端 144496 出现幽灵
+hp remove 144495 -
+hp build 144490
+hp store 144490 - 144495
+hp remove 144490 -            # 主机 144490=2026755597，客户端 144490=2142679000 + 144495 幽灵
+# 主机 hardsync 后两端一致
+```
+
+**已修（2026-12-08，2.2.0）**：见 §3.13。`HaulingPointStoragePacket` 带每个物品的 NetId，`HaulingPointDespawnPacket` 带主机掉落后的该格快照；客户端按 NetId 接管旧对象，不再残留幽灵。
+
+收尾：杀进程 → 还原 colony（22 文件，`夹层.sav` 1463117 @ 22:27:11）与 `mods.json`；本地 DLL 是新构建（含 `hp store`），保留。
+
+### 3.13 掉落物 NetId 修复实测（2026-12-08，2.2.0）
+
+环境同 §3.8；TestRoot `%TEMP%\mth_drop_5`（整格快照版）和 `%TEMP%\mth_drop_6`（最终 diff 版），修复后构建（`mod_info.yaml` 2.2.0），主机 + 1 客户端，干净存档（`夹层.sav` 1463117 @ 22:27:11）。
+
+| 动作 | 主机 | 客户端 |
+|---|---|---|
+| 起点：144496 地面 Cuprite 172.483 | 2026525029 | 同 |
+| `hp store 144495 - 144496` | 144496 空；stored=172.483 | **144496 空**（修复前是幽灵）；stored=172.483 |
+| `hp remove 144495 -` | 144495 Cuprite 2026755597 | 144495 Cuprite 2026755597；144496 空 |
+| `hp build 144490` + `hp store 144490 - 144495` | 144495 空；stored=861.441 | **144495 空**；stored=861.441 |
+| `hp remove 144490 -` | 144490 Cuprite 2026755597 | 144490 Cuprite 2026755597；144495 空 |
+| 144496 建点，`fill Water 100`，spill=0，remove | 144496 Water -1622788892 | 同 |
+| 144489 建点，`fill Water 100`，spill=1，remove | 该格没有新增 Water item（原有 Cuprite/Dirt/Carbon 两端一致） | 同 |
+
+结论：
+
+- `HaulingPointStoragePacket` 现在带每个物品的 host NetId；客户端 `StorageContents.Replace` 先按 NetId `Find` 已有对象（包括物品原格的地面副本），有就 `Storage.Remove` + `Storage.Store` 接管，没有才 spawn 并 `NetworkIdentity.OverrideNetId`。旧副本不再残留。
+- `HaulingPointDespawnPacket` 现在带主机 `DropAll` 之后该格的实际 pickupable 快照（NetId / prefab / mass / temp）；客户端 `ItemDropSync` 先按 NetId 接管（从 storage 取出、`OnStore(null)` 放回世界），没有就按快照重建并 override NetId，然后删点。spill=1 时快照里没有已被 Dump 的液体，客户端只删本地副本，不会二次倾倒。
+- 最终版把“掉落后该格的全部物品”改成 `DropAll` 前后的 diff（新 NetId，或同 NetId 但质量变化），避免把同格无关的既有物品重发一遍；`mth_drop_6` 复测 144496→144495→144490 两段仍然两端同 NetId（2026755597），旧格无幽灵，日志无警告。
+- 主机这次在 144495 与已有 Cuprite 合并成 861.441，NetId 2026755597；快照是“掉落后的真实状态”，所以客户端跟的是合并后的对象，不再停留在旧背包 NetId。
+- 日志无 `item NetId sync disabled`、无 `apply dropped items failed`、无 `[MoveThisHere/MP]` 警告；`NetworkIdentitySync.TryCreate` 正常解析到 `NetworkIdentity`（失败会打一条 disable 警告）。
+- 单测覆盖：despawn 包的 drops 字节、storage item 的 NetId 字节、客户端按 NetId 接管地面旧对象、despawn 先应用 drops 再删点；`build.cmd -Configuration Release -Test` 全过。
+
+收尾：杀进程 → 还原 colony（22 文件，`夹层.sav` 1463117 @ 22:27:11）与 `mods.json`；2.2.0 构建保留在 `dist` 和本地 mods 目录。
 
 ---
 
@@ -529,7 +592,7 @@ $probe = "_tools\probe\bin\Release\net8.0\probe.dll"; $dotnet = "_tools\dotnet\d
 ### 7.3 掉落物与 storage 时序（存量已改为主机广播）
 
 - 修复前：主机 `hp fill`（`Storage.Store`）后，客户端日志出现 `[StoreItemPacket] Pickupable NetId ... not yet registered; queued pending removal`，客户端 `stored` 仍为 0：上游把 storage 包发在 spawn 包之前。
-- 掉落物在客户端的生成也有同类时序问题（README 已知限制 #1）；本轮客户端出现过 11 条 `queued pending removal`（`StoreItemPacket` / `GroundItemPickedUpPacket`），与掉落物未生成有关；它是一次性入队，与 §7.1 的周期查询不是同一条链路。
+- 掉落物在客户端的生成也有同类时序问题（当时的 README 已知限制 #1，2.2.0 已修，见 §3.13）；本轮客户端出现过 11 条 `queued pending removal`（`StoreItemPacket` / `GroundItemPickedUpPacket`），与掉落物未生成有关；它是一次性入队，与 §7.1 的周期查询不是同一条链路。
 
 2026-12-07 23:28–23:29 定向验证（`mth_now_11`，主机 + 1 客户端，cell 144496 新建搬运点）：
 
@@ -634,9 +697,9 @@ $probe  = 'C:\Workspace\Code\MoveThisHere\_tools\probe\bin\Release\net8.0\probe.
 
 ## 10. 发布到 Workshop（上传前检查）
 
-1. `MoveThisHere/ModAssets/mod_info.yaml` 的 `version` 与本次内容一致（2.1.0 起存量同步是新 wire 格式）；`mod.yaml` 的 `description` 也更新到最新卖点。
+1. `MoveThisHere/ModAssets/mod_info.yaml` 的 `version` 与本次内容一致（2.2.0 起 storage/despawn 包带 NetId，仍是新 wire 格式）；`mod.yaml` 的 `description` 也更新到最新卖点。
 2. `build.cmd -Configuration Release -Test` 退出码 0：它会检查包内容、Workshop 文本不超过 8000 字节、把 `ModAssets` 复制进 `dist/MoveThisHere/`。
-3. 上传用的 mod 文件夹就是 `dist/MoveThisHere/`（11 个文件：两个 DLL、`mod.yaml`、`mod_info.yaml`、`preview.png`、`anim/` 3 个、`locales/` 2 个）；同内容打包在 `dist/MoveThisHere-2.1.0.zip`（约 360 KB，zip 里 13 个条目是含目录）。
-4. 描述直接从 `workshop/desc_en.txt` / `desc_zh.txt` 粘贴到上传器（BBCode，各自独立）；2.1.0 时英文 4204 字节、中文 4221 字节，都远低于 8000 字节上限。
+3. 上传用的 mod 文件夹就是 `dist/MoveThisHere/`（11 个文件：两个 DLL、`mod.yaml`、`mod_info.yaml`、`preview.png`、`anim/` 3 个、`locales/` 2 个）；同内容打包在 `dist/MoveThisHere-2.2.0.zip`（约 360 KB，zip 里 13 个条目是含目录）。
+4. 描述直接从 `workshop/desc_en.txt` / `desc_zh.txt` 粘贴到上传器（BBCode，各自独立）；2.2.0 时英文 4046 字节、中文 4030 字节，都远低于 8000 字节上限。
 5. 更新的是已发布条目 `3851614451`（标题 *Move This Here (Multiplayer)*）；提醒用户不要与原版 Move This Here 同时启用。
 6. 上传前再确认包里没有第三个 DLL、`preview.png` 仍是 600×600；测试项 `Mod package` 会替你把第一点查一遍。

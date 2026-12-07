@@ -19,7 +19,9 @@ namespace UnityEngine
         public string Material = material;
         public float Temperature = temperature;
         public PrimaryElement Primary = new();
-        public T GetComponent<T>() where T : class => (marker as T) ?? (Primary as T);
+        public Pickupable PickupableComponent;
+        public int NetId;
+        public T GetComponent<T>() where T : class => (marker as T) ?? (PickupableComponent as T) ?? (Primary as T);
         public Tag PrefabID() => new(Material);
         public void SetActive(bool active) { }
     }
@@ -47,6 +49,11 @@ public sealed class PrimaryElement
 {
     public float Mass;
     public float Temperature;
+}
+
+public sealed class Pickupable
+{
+    public Storage storage;
 }
 
 public sealed class Storage
