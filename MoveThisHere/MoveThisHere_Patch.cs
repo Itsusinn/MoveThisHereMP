@@ -37,6 +37,9 @@ namespace MoveThisHere
             BuildPacketPatch.Apply(harmony);
             BuildTool_HaulingPointPlacement_Patch.PatchMultiplayerPostfix(harmony);
             HaulingPointRenamePatch.Apply(harmony);
+            // Keep HaulingPointStatePacket the only writer of the capacity slider;
+            // ONI Together's generic slider path duplicates it (see the patch file).
+            HaulingPointSliderPatch.Apply(harmony);
         }
 
         [HarmonyPatch(typeof(Localization), "Initialize")]

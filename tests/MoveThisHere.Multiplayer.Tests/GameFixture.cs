@@ -96,6 +96,21 @@ public sealed class UserNameable(string name)
     public void SetName(string newName) => savedName = newName;
 }
 
+public sealed class KSelectable;
+
+public sealed class SelectTool
+{
+    public static SelectTool Instance;
+    public KSelectable selected;
+    public int Selections;
+
+    public void Select(KSelectable selectable, bool param)
+    {
+        selected = selectable;
+        Selections++;
+    }
+}
+
 namespace MoveThisHere
 {
     public static class HaulingPointConfig

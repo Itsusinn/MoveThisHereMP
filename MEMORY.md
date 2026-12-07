@@ -39,6 +39,8 @@ cmd /c mklink /J "<worktree>\_tools\dotnet" "C:\Workspace\Code\MoveThisHere\_too
 2. 确认没有残留 `OxygenNotIncluded` 进程（`Get-Process OxygenNotIncluded`）。
 3. 想清楚本轮是「开模组」还是「关模组」，只改 `mods.json` 的 `enabledForDlc`，不要移动/改名模组目录。
 4. **加入客户端会让主机立刻保存一次游戏并覆盖云存档**（日志 `Saved to ...`），之后每个周期还会自动存档；测试结束后必须从备份还原存档目录。
+5. 启动时可能弹「模组安全模式」（上次崩溃遗留）：点「好的」关闭即可，但**个别实例会以无模组状态进主菜单**——表现为没有 `MULTIPLAYER` 按钮、日志里也没有后续 `Loading MOD dll`。这种实例要杀掉重开（重开一般不再弹）。
+6. 客户端可能弹 `保存失败: IOException. You may not have enough free space!`：点「好的」继续；这是两个实例同时写同一云存档路径的瞬时锁，不是磁盘满（先看 `Get-PSDrive C`）。
 
 ### 2.2 启动
 
@@ -107,6 +109,7 @@ Copy-Item "<backup>\<colony>" "<colony save dir>" -Recurse -Force
 ### 3.1 输入注入
 
 - **鼠标**：`SetCursorPos` + `mouse_event(down/up)` 可用。点击坐标按屏幕物理像素算即可（截图 2560×1440 与视觉 1:1）。
+  注意本机 Windows 缩放是 **125%**：PowerShell 默认 DPI-unaware，`Screen.Bounds` / `CopyFromScreen` 只有 2048×1152（虚拟坐标），而游戏窗口是 2560×1440 物理像素。**每个脚本进程开头先 `SetProcessDPIAware()`**，之后截图 2560×1440、`SetCursorPos` 用物理像素，才能 1:1 对齐。`SendInput` 的绝对移动在本机不生效（`GetCursorPos` 不跟），不要用；`SendInput` 键盘（Space/Enter/Esc）可用。
 - **键盘**：`keybd_event` 会被游戏忽略（游戏用 raw input）。用 `SendInput`（x64 下 `INPUT` 里 `KEYBDINPUT` 的偏移是 8），Space/Escape 等才有反应。
 - **更稳的做法**：用鼠标点 UI。暂停/恢复点左上角的 `‖` 暂停按钮，坐标 (139, 69)；速度 1/2/3 在 (183/210/235, 69)。在**暂停的那一端**点（客户端的暂停会同步到主机）。
 - 点 HUD 前先关 Chat、点一下世界，避免 Chat 的透明区域吃掉点击。
@@ -224,7 +227,7 @@ netId = cell ^ Tag(prefabID) ^ (int)building.Def.ObjectLayer
 
 ---
 
-## 6. 本轮已查清的结论（P0）
+## 6. 本轮已查清的结论（P0 / P1）
 
 **`Lookup failed` 刷屏不是 MoveThisHere 的 despawn 路径造成的，归因 ONI Together。**
 
@@ -236,7 +239,34 @@ netId = cell ^ Tag(prefabID) ^ (int)building.Def.ObjectLayer
   - 该存档二进制里没有 `HaulingPoint`；两轮抽查到的刷屏 id 反推都是非法格子，不是搬运点。
 - 客户端两轮几乎一致（9 vs 10），开关模组不影响这个量级；主机差异集中在单个非搬运点实体（生物/实体 NetId 两端口径不同），属上游同步缺口。
 
-P1（`BuildingConfigPacket` 与本模组 `HaulingPointStatePacket` 双路径）仍未查；相关源码在 `_tools/upstream`（`BuildingConfigPacket.cs`、`SliderControlHandler.cs`、`BuildingConfigHandlerRegistry.cs`）。
+### 6.1 P1：`BuildingConfigPacket` 与本模组 `HaulingPointStatePacket` 双路径（已查清）
+
+**通用路径确实在同步搬运点的容量。** ONI Together 0.8.1 的 `SingleSliderSideScreen_SetTarget_Patch.Postfix` 给 `SingleSliderSideScreen` 每个 `valueSlider.onReleaseHandle` 和 `numberInput.onEndEdit` 挂钩子；松手/回车时 `Send` → `SideScreenSyncHelper.SyncSliderChange` 发 `BuildingConfigPacket`（`"Slider".GetHashCode()`，`ConfigType = SliderIndex`）；对端 `BuildingConfigHandlerRegistry` → `SliderControlHandler` → `ISingleSliderControl.SetSliderValue`。搬运点实现了 `ISingleSliderControl`，所以命中了，与我们的 `HaulingPointStatePacket` 重复。
+
+证据（`oni_instanceD.log` = 客户端，`oni_instance2.log` = 主机）：
+
+- 客户端 `12:01:23.165` 两条 `[BuildingConfigPacket] Handled by registry for MarkerA`，`12:01:33.717` 二十条同一行；主机 `11:58:24` / `11:58:37` 各一条 `搬运点 #1`（改名之前）。
+- 这些包只有容量：`MiscBuildingHandler` 里的 `BottleEmptierAllowManualPump` 只作用于 `BottleEmptier` 组件，`HaulingPoint` 不是；三个开关没有任何 handler。筛选器走 `TreeFilterable.AddTagToFilter/RemoveTagFromFilter` → `StorageFilterAdd/Remove` → `StorageFilterHandler`，本模组不写筛选器标签，所以那边不重复。
+
+**为什么一次松手会发 N 条包**：`Postfix` 每次 `SetTarget` 都 `remove_onReleaseHandle(new Action(closure, b__1))` + `add_...`。`UnityEvent.Remove` 比较 target+method，而闭包对象每次都是新的，旧 handler 永远删不掉；`KSlider` 是侧屏里长期复用的同一个对象（`SetTarget` 只对 `sliderSets` 调 `SliderSet.SetTarget`，不重建滑块），于是 handler 按“滑块被重新指向的次数”累积，一次松手每条 handler 发一个包。2 → 20 的爆发就是这么来的。
+
+**那 27 条 `Target is null on SliderPatch->ShouldRoundValue`**：旧 handler 捕获的是旧的 `new_target`；搬运点被 Auto-Drop/拆除删除后，下一次任意单滑块建筑松手，旧 handler 的 target 已是 Unity 伪 null，`ShouldRoundValue` 先打印这条再返回 false。单机也装钩子（`Postfix` 没有 InActiveSession 判断），所以单机日志里能看到；与本模组无关。反过来，target 还活着但滑块已被复用给别的建筑时，旧 handler 会把当前滑块值写给旧建筑（上游真实 bug）。
+
+**处理**：`MoveThisHere/Multiplayer/HaulingPointSliderPatch.cs` 在 `OnAllModsLoaded` 里按名字给上面那个 `Send` 加 prefix，target 有 `HaulingPoint` 时跳过发送；`HaulingPointNet.ApplyState` 在应用远端状态后重新 Select 已打开的侧屏（原来是靠通用包的 `RefreshSideScreenIfOpen` 刷新的）。单元测试 `Generic slider sync is suppressed for hauling points only` 覆盖前缀判定。
+**双实例实测（2026-12-07）**：两端同时打开 `搬运点 #1` 侧屏，主机把容量从 425 拖到 9480.1 → 客户端侧屏未重开即显示 `9480` / `9.5吨`；客户端再拖到 3936.1 → 主机侧屏显示 `3936`。两次滑块操作期间两端都没有搬运点的 `BuildingConfigPacket`；随后在客户端切一次筛选器，主机立刻出现 1 条 `Handled by registry for 搬运点 #1`，证明只抑制了滑块、筛选器同步正常。主机松手时仍会打 `Target is null on SliderPatch->ShouldRoundValue`（上游旧钩子），但包被拦下、客户端没收到。
+
+探测方法（可复用）：
+
+```powershell
+$dll = "$env:USERPROFILE\Documents\Klei\OxygenNotIncluded\mods\Steam\3630759126\ONI_Together.dll"
+$probe = "_tools\probe\bin\Release\net8.0\probe.dll"; $dotnet = "_tools\dotnet\dotnet.exe"
+& $dotnet $probe $dll refs BuildingConfigPacket           # 谁在发配置包
+& $dotnet $probe $dll il SideScreenSyncHelper SyncCapacityChange
+& $dotnet $probe $dll il SingleSliderSideScreen_SetTarget_Patch Send
+& $dotnet $probe $dll il BuildingConfigHandlerRegistry Initialize   # 19 个 handler 清单
+```
+
+`ONI_Together.dll` 的 IL 里带源码路径，可直接对到 checkout：`ONI_Together/Patches/World/SideScreen/SliderPatches.cs`（发送侧）、`ONI_Together/Networking/Packets/World/Handlers/BuildingConfigHandlerRegistry.cs` 与 `SliderControlHandler.cs`（接收侧）、`ONI_Together/Patches/World/SideScreen/SideScreenSyncHelper.cs`。DLL 只用来确认线上实际装的是哪个版本（`_tools/upstream` 是旧的部分拷贝，别再拿它当依据）。
 
 ---
 
@@ -258,7 +288,8 @@ $probe  = 'C:\Workspace\Code\MoveThisHere\_tools\probe\bin\Release\net8.0\probe.
 
 ### ONI Together 源码
 
-- 仓库：`Lyraedan/Oxygen_Not_Included_Together`，对应 tag `v0.8.1_1`。
+- 本地 checkout：`C:\Workspace\Code\MoveThisHere\Oxygen_Not_Included_Together`（tag `v0.8.1_1`，main 分支，已 gitignore，只读参考）。读源码优先看这里，不要猜 `lib/ONI_Together_API.dll` 里的签名。
+- 上游仓库：`Lyraedan/Oxygen_Not_Included_Together`，对应 tag `v0.8.1_1`；只有本地 checkout 丢了才需要重新下载。
 - 本机 `raw.githubusercontent.com` DNS 不通，用 GitHub API 下 tarball：
   ```powershell
   Invoke-WebRequest -UseBasicParsing `
@@ -266,7 +297,7 @@ $probe  = 'C:\Workspace\Code\MoveThisHere\_tools\probe\bin\Release\net8.0\probe.
     -OutFile "$env:TEMP\onit.tar.gz"
   tar -xzf "$env:TEMP\onit.tar.gz" -C "$env:TEMP\oni_together_src"
   ```
-- 常用文件：`Networking/NetworkIdentityRegistry.cs`、`Components/NetworkIdentity.cs`、`Components/AnimSyncCoordinator.cs`、`Components/GameSpeedSyncer.cs`、`Packets/World/BuildingConfigPacket.cs`、`Packets/Tools/Deconstruct/DeconstructCompletePacket.cs`。
+- 常用文件（都在 checkout 的 `ONI_Together/` 下）：`Networking/NetworkIdentityRegistry.cs`、`Networking/Components/NetworkIdentity.cs`、`Networking/Components/AnimSyncCoordinator.cs`、`Networking/OxySync/Components/GameSpeedSyncer.cs`、`Networking/Packets/World/BuildingConfigPacket.cs`、`Networking/Packets/Tools/Deconstruct/DeconstructCompletePacket.cs`；API 侧在 `ONI_Together_API/`（`Networking/`、`Transport/`、`Misc/`）。
 
 ### PowerShell 坑
 

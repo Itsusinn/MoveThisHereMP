@@ -103,7 +103,7 @@ ONI Together synchronises vanilla flows (build tool, deconstruct, side screens).
 |---|---|---|
 | `BuildingDef.Instantiate` prefix calls `BuildingDef.Build` directly | `BuildTool` → construction job | Peers only received a half-built ghost or nothing |
 | `DeconstructableHaulingPoint.OnDeconstruct` calls `DeleteObject()` | Deconstruct pipeline → `DeconstructCompletePacket` | Building stayed alive on other peers |
-| Custom `ISingleSliderControl` + three user-menu toggles | Generic side-screen sync does not cover them | Settings drifted across peers |
+| Custom `ISingleSliderControl` + three user-menu toggles | Generic side-screen sync does not cover the toggles (and duplicates the slider) | Settings drifted across peers |
 
 ### How sync works
 
@@ -140,6 +140,8 @@ host: DropAll + DeleteObject + BroadcastDespawn ──► all clients: DeleteObj
 - A 0.2 s debounce coalesces slider drags and captures the edited settings immediately so a host update arriving during that window cannot overwrite the pending edit.
 - Applying an incoming packet sets `MP.Applying` to suppress local change notifications from echoing back.
 
+ONI Together's generic side-screen sync also sees the capacity slider (it is an `ISingleSliderControl`) and would write the same field a second time. `Multiplayer/HaulingPointSliderPatch.cs` suppresses that send for hauling points: the upstream hook is re-installed on every `SetTarget` without removing the previous delegate, so a single release sent one packet per target the shared slider had shown (2, then 20 in the observed log), hooks whose marker was already gone logged `Target is null on SliderPatch->ShouldRoundValue`, and a stale hook could write another building's value to its old target. `HaulingPointStatePacket` is therefore the only writer for capacity and the toggles; when a peer receives one it re-selects the marker if its panel is open, so a remote edit still repaints the slider.
+
 #### 4. Names
 
 Peers assign default numbered names locally. Player renames go through the host via `HaulingPointRenamePacket`, addressed by cell and previous name. ONI Together's generic rename packet uses a network ID shared by hauling points on the same cell, so MoveThisHere handles hauling-point renames itself and rejects duplicate names on that cell.
@@ -167,9 +169,11 @@ Each state machine has one owner; change it there rather than re-deriving its st
 |---|---|
 | Building placement | ONI Together `BuildPacket` after a confirmed placement |
 | Building removal / Auto-Drop | `HaulingPointDespawnPacket` (this mod) |
-| Capacity slider | `HaulingPointStatePacket` (this mod) |
+| Capacity slider | `HaulingPointStatePacket` (this mod); ONI Together's generic slider sync is suppressed for hauling points |
 | Auto-Bottle / Auto-Drop / Auto-Spill toggles | `HaulingPointStatePacket` (this mod) |
-| Stored contents, filter, meter | ONI Together generic storage/building sync |
+| Stored contents | ONI Together `StorageItemPacket` (`Storage.Store` on the receiving peer) |
+| Fill meter | Drawn locally from the synced stored contents |
+| Storage filter | ONI Together `TreeFilterable` tag sync → `BuildingConfigPacket` → `StorageFilterHandler` |
 | Rename (`UserNameable`) | Host-confirmed `HaulingPointRenamePacket`, addressed by cell and previous name |
 
 ### Known limitations
@@ -180,6 +184,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 4. **Blueprint settings are not synced:** settings applied by the Blueprints mod are set on each peer that runs the blueprint, but not sent over the network, because stacked markers may not have matching names yet. Adjust the marker afterwards (or use copy settings) to sync them.
 5. **Unknown session role:** if ONI Together reports neither host nor client (API drift), the peer is treated as a client and one `[MoveThisHere/MP]` warning is logged. On a host this disables Auto-Drop and removal for that session.
 6. **`Lookup failed` log lines are ONI Together's, not this mod's:** in a session ONI Together periodically logs `[Registry] Lookup failed ... NetId ... not found` for network ids that exist on one peer only (entity spawn / net-id reconciliation gaps). Hauling points are not among them: a marker's NetId is deterministic (cell + prefab + object layer), removal unregisters it, and ONI Together's own `BuildingComplete.OnCleanUp` broadcast removes the client copy too. Running the same session with this mod disabled reproduces the same ids and rate, so treat the lines as log noise; they do not indicate a marker that went missing on the other peer.
+7. **`Target is null on SliderPatch->ShouldRoundValue` log lines are ONI Together's:** its single-slider hook is installed for every building panel and is never removed, so a hook whose marker was deleted logs this line the next time any slider is released. The capacity value is not affected, and hauling points no longer send that generic slider packet at all.
 
 ### In-game test plan
 
@@ -190,7 +195,8 @@ Run with a host and one or two clients (two or three machines):
 - [ ] **Place a hauling point on a cell already occupied by a vanilla building → it appears on every peer (the case ONI Together's validation rejects).**
 - [ ] Drag a row of markers, including repeated drag events on the same cell without rotating → all peers agree on the marker count and material.
 - [ ] Place one on a solid tile → rejected everywhere.
-- [ ] Client moves the capacity slider → host and client show the same value.
+- [x] Client moves the capacity slider → host and client show the same value. (Verified 2026-12-07: 425 → 9480 kg from the host, 3936 kg from the client.)
+- [x] **With the client's panel open, change the capacity on the host → the client's slider and number field update without reopening the panel.** (Verified 2026-12-07, both directions.)
 - [ ] Client toggles Auto-Drop / Auto-Spill / Auto-Bottle → host matches.
 - [ ] Client clicks Remove → disappears on both, items drop once.
 - [ ] Client removes two markers stacked on one cell within a second → both disappear everywhere, items drop once each.
