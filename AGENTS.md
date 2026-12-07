@@ -8,7 +8,16 @@ MoveThisHere is an [Oxygen Not Included](https://store.steampowered.com/app/4571
 
 This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) through `ONI_Together_API` 0.8.1. Read the multiplayer sections of [README.md](README.md) before touching anything under `Multiplayer/`; they explain the design, sync coverage, known limitations and the in-game test plan.
 
-[MEMORY.md](MEMORY.md) is the project's long-term memory: the two-instance LAN test recipe, UI coordinate and input-injection tricks, log lines worth watching, NetId math and findings already verified in game. It is operational know-how, not rules; read it before a long debugging session or an in-game test, update it when you learn something durable, and treat these instructions as authoritative when the two disagree.
+## Docs map
+
+| File | Holds | Update when |
+|---|---|---|
+| [README.md](README.md) | Behaviour: features, install, build, multiplayer design, sync coverage, limitations, in-game test plan | A player-visible behaviour or sync rule changes |
+| [MEMORY.md](MEMORY.md) | Operations: scripted harness, manual fallback, log lines, NetId math, findings already reproduced in game | You learn something durable in a test session |
+| [PLAN.md](PLAN.md) | Status board: what is being worked on, what remains, what is out of scope | You start, finish or drop a work item |
+| `Oxygen_Not_Included_Together/` | Read-only upstream source at the shipped tag | Never |
+
+This file wins over MEMORY.md when they disagree. README.md is the user-facing source of truth for behaviour; MEMORY.md must not grow a second copy of it.
 
 ## Layout
 
@@ -50,38 +59,30 @@ build.cmd -GameManaged <dir>                # use a folder of reference assembli
 
 `MoveThisHere.Tests` references the built DLLs in `dist/`, so always build the mod first (the `-Test` switch does this; `MoveThisHere.sln` also declares that build order, so `dotnet build MoveThisHere.sln /p:ONIPath=...` works from a clean clone). The test projects are plain console apps that return a non-zero exit code on failure, not xUnit/NUnit.
 
-After any change, run `build.cmd -Configuration Release -Test` and make sure it exits 0. Placement, removal and live sync can only be fully verified in game; if a change affects them, say which items of the in-game test plan in README.md need manual checking.
+Definition of done for a change:
+
+1. `build.cmd -Configuration Release -Test` exits 0.
+2. README.md is updated when behaviour or sync coverage changed; PLAN.md status is current; MEMORY.md gets anything newly reproduced in game.
+3. Any in-game check is named: which README test-plan items you ran and the harness commands used (see below). Placement, removal and live sync cannot be proven by the unit tests.
 
 ## In-game testing (two instances on one PC)
 
-The local install is a repack with a path-keyed single-instance check, and a bare `OxygenNotIncluded.exe` launch exits with "Steam not initialized". To run a host plus a client for LAN testing:
+Default to the scripted path. It needs no window focus, no coordinates and no screenshots, and it records what happened:
 
-1. Fake Steam's launch environment and start the host from the normal install:
+```powershell
+.\scripts\launch-two-instances.ps1 -SavePath "<colony>.sav"     # host + client, auto load/join
+.\scripts\harness.ps1 -TestRoot <root> -Instance both -Send 'hp status' -Wait
+```
 
-   ```powershell
-   $env:SteamAppId='457140'; $env:SteamGameId='457140'; $env:SteamClientLaunch='1'
-   Start-Process "<game>\OxygenNotIncluded.exe" -WorkingDirectory "<game>" `
-     -ArgumentList '-logFile', "$env:TEMP\oni_host.log"
-   ```
+Script usage, the command tables and a dump-diff example are in README.md, section *Scripted in-game testing*. Operational details (ports, pitfalls, known gaps) are in MEMORY.md §3; the manual fallback for checks that need a real UI is §4. If this machine refuses to run unsigned local scripts, invoke them as `powershell -NoProfile -ExecutionPolicy Bypass -File <script>`; in that form put several commands in one `-Send` string separated by `;`.
 
-2. Start the client through a junction so its executable path differs:
-   `cmd /c mklink /J C:\Games\ONI2 "<game>"`, then launch `C:\Games\ONI2\OxygenNotIncluded.exe` the same way with its own `-logFile`.
+Constraints that still bite, whatever path you use:
 
-3. Host: MULTIPLAYER -> Host Game -> LAN -> Start Hosting (LiteNetLib on 8080, TCP file transfer on 8081).
-   Client: MULTIPLAYER -> LAN -> `127.0.0.1:8080` -> Join LAN address. Both instances share one emulated Steam account, so Steam lobbies do not work between them; LAN does.
-
-Prefer the scripted path when a check does not need real mouse input: `scripts/launch-two-instances.ps1` starts both instances with the harness variables and the auto host/join flow, and `scripts/harness.ps1` sends commands and reads results (`hp list`, `hp cap`, `hp remove`, `hp dump`, plus ONI Together's `build`/`dig`/`sandbox`/`dump`). See the README section *Scripted in-game testing* and MEMORY.md §9. If the machine refuses to run unsigned local scripts, invoke them as `powershell -NoProfile -ExecutionPolicy Bypass -File <script>`.
-
-Pitfalls learned the hard way:
-
-- Only the host's pause state matters. A paused host freezes duplicants even while the client looks active; press Space in the host to resume.
-- Both instances share `Documents\Klei\OxygenNotIncluded` (saves, `kplayerprefs.yaml`, `mods.json`); the last one to exit wins the resolution settings.
-- Both windows are fullscreen and overlap. `SetForegroundWindow` only works while attached to the foreground thread (`AttachThreadInput`); screenshots and clicks use 2560x1440 physical pixels.
-- `Player.log` is shared and overwritten per launch; read the per-instance `-logFile` paths instead.
-- If Mod Updater offers to reinstall MoveThisHere from the Workshop, cancel: it overwrites the locally built DLL in `mods/Steam/3851614451`.
-- The copy under test lives in `mods/Steam/3851614451`; back it up (and `mods.json`) before overwriting.
-
-Open issues and the follow-up test plan are tracked in [PLAN.md](PLAN.md).
+- The install is a repack with a path-keyed single-instance check, and a bare launch exits with "Steam not initialized". Fake `SteamAppId` / `SteamGameId` / `SteamClientLaunch` (and `SteamPath`), and run the client from a different exe path (`C:\Games\ONI2` junction).
+- Both instances share `Documents\Klei\OxygenNotIncluded` (saves, `kplayerprefs.yaml`, `mods.json`). Back up `mods.json` and the colony folder first; joining saves the host's game immediately.
+- Each instance needs its own `-logFile`; `Player.log` is shared and overwritten. Log timestamps are UTC, harness result lines are local time.
+- Cancel any Mod Updater offer to reinstall MoveThisHere: it overwrites the locally built DLL in `mods/Steam/3851614451`.
+- The host runs the simulation, but pause is synced: a paused client re-pauses the host within about two seconds, so unpause the client (or both) to resume.
 
 ## Code rules
 
@@ -93,8 +94,9 @@ Open issues and the follow-up test plan are tracked in [PLAN.md](PLAN.md).
 - Removal and settings are host-authoritative. Only the host calls `Storage.DropAll` and runs the `Sim1000ms` self-destruct in a session; clients send requests and apply the host's broadcast. Set `MP.Applying` while applying network values so change handlers do not echo them back.
 - Branch on authority with `MP.Role` (`SessionRole.Solo` / `Host` / `Client`, see `Multiplayer/SessionRole.cs`) instead of re-deriving it from `InSession` / `IsHost`. Write a whole settings set through `HaulingPoint.ApplySettings` so the Auto-Bottle fetch filter stays consistent. The *State machines* table in README.md names every state machine and its owner; update it when you add or change one.
 - Hauling points on the same cell are addressed by cell + `UserNameable` name. Preserve that addressing and the duplicate-name rejection.
-- If you add or rename a file under `MoveThisHere/Multiplayer/` that the multiplayer tests should cover, update the linked `<Compile Include>` list in `tests/MoveThisHere.Multiplayer.Tests/MoveThisHere.Multiplayer.Tests.csproj`.
+- `Dev/DevHarness.cs` must stay invisible to players: no component, patch, polling or log line unless `MOVETHISHERE_TEST_DIR` was set before launch. Its commands must call the same game entry points the UI uses, never a shortcut that skips the code under test.
 - User-facing strings go in `STRINGS.cs`; add matching entries to `MoveThisHere/ModAssets/locales/en.po` and `zh.po`.
+- If you add or rename a file that the multiplayer tests link (`MoveThisHere/Multiplayer/*` or `MoveThisHere/Dev/HarnessCommand.cs`), update the `<Compile Include>` list in `tests/MoveThisHere.Multiplayer.Tests/MoveThisHere.Multiplayer.Tests.csproj`.
 - Match the surrounding style: four-space indentation in most files, tabs in the `Multiplayer/` files that already use them; short XML doc comments explaining *why*.
 
 ## Commit messages
@@ -129,5 +131,7 @@ Scope: code changes, configuration files, build scripts and substantially AI-gen
 
 ## Docs
 
-Keep [README.md](README.md) (build, test, install, multiplayer design, sync coverage, limitations, test plan) in step with behaviour changes. Keep [MEMORY.md](MEMORY.md) for what README.md should not carry: exact in-game coordinates, PowerShell input-injection snippets, log-counting scripts and A/B test evidence. Add a finding there once it has been reproduced, correct it when a later test contradicts it, and leave the rules in this file alone when recording facts. `workshop/desc_en.txt` and `desc_zh.txt` are the English and Chinese Steam Workshop descriptions (BBCode), split per language so each one fits the upload field on its own; paste them into the uploader as-is. They should only change when player-visible features change.
-Steam caps a Workshop description at 8000 UTF-8 *bytes*, not characters (`k_cchPublishedDocumentDescriptionMax`), so the Chinese file costs three bytes per character; `build.cmd -Test` fails when either file outgrows that budget. Over the cap, the Workshop page only reports "there was an error saving your title and description", never a length message.
+- README.md is the user-facing document: features, install, build, multiplayer design, sync coverage, limitations, in-game test plan. Keep it in step with behaviour; do not put test coordinates or one-off evidence there.
+- MEMORY.md is operational memory: harness usage, manual fallback, exact coordinates, log lines, NetId math and A/B evidence. Add a finding only once it is reproduced, and correct it when a later test contradicts it.
+- PLAN.md is the status board. It may link to evidence in MEMORY.md but should not duplicate it.
+- `workshop/desc_en.txt` and `desc_zh.txt` are the English and Chinese Steam Workshop descriptions (BBCode), split per language so each one fits the upload field on its own; paste them into the uploader as-is. They change only when player-visible features change. Steam caps a description at 8000 UTF-8 *bytes*, not characters (`k_cchPublishedDocumentDescriptionMax`), so the Chinese file costs three bytes per character; `build.cmd -Test` fails when either file outgrows that budget. Over the cap, the Workshop page only reports "there was an error saving your title and description", never a length message.
