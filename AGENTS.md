@@ -44,6 +44,35 @@ build.cmd -GameManaged <dir>                # use a folder of reference assembli
 
 After any change, run `build.cmd -Configuration Release -Test` and make sure it exits 0. Placement, removal and live sync can only be fully verified in game; if a change affects them, say which items of the in-game test plan in README.md need manual checking.
 
+## In-game testing (two instances on one PC)
+
+The local install is a repack with a path-keyed single-instance check, and a bare `OxygenNotIncluded.exe` launch exits with "Steam not initialized". To run a host plus a client for LAN testing:
+
+1. Fake Steam's launch environment and start the host from the normal install:
+
+   ```powershell
+   $env:SteamAppId='457140'; $env:SteamGameId='457140'; $env:SteamClientLaunch='1'
+   Start-Process "<game>\OxygenNotIncluded.exe" -WorkingDirectory "<game>" `
+     -ArgumentList '-logFile', "$env:TEMP\oni_host.log"
+   ```
+
+2. Start the client through a junction so its executable path differs:
+   `cmd /c mklink /J C:\Games\ONI2 "<game>"`, then launch `C:\Games\ONI2\OxygenNotIncluded.exe` the same way with its own `-logFile`.
+
+3. Host: MULTIPLAYER -> Host Game -> LAN -> Start Hosting (LiteNetLib on 8080, TCP file transfer on 8081).
+   Client: MULTIPLAYER -> LAN -> `127.0.0.1:8080` -> Join LAN address. Both instances share one emulated Steam account, so Steam lobbies do not work between them; LAN does.
+
+Pitfalls learned the hard way:
+
+- Only the host's pause state matters. A paused host freezes duplicants even while the client looks active; press Space in the host to resume.
+- Both instances share `Documents\Klei\OxygenNotIncluded` (saves, `kplayerprefs.yaml`, `mods.json`); the last one to exit wins the resolution settings.
+- Both windows are fullscreen and overlap. `SetForegroundWindow` only works while attached to the foreground thread (`AttachThreadInput`); screenshots and clicks use 2560x1440 physical pixels.
+- `Player.log` is shared and overwritten per launch; read the per-instance `-logFile` paths instead.
+- If Mod Updater offers to reinstall MoveThisHere from the Workshop, cancel: it overwrites the locally built DLL in `mods/Steam/3851614451`.
+- The copy under test lives in `mods/Steam/3851614451`; back it up (and `mods.json`) before overwriting.
+
+Open issues and the follow-up test plan are tracked in [PLAN.md](PLAN.md).
+
 ## Code rules
 
 - Target stays `netstandard2.1` with C# 9.0. Do not switch to net471/net48: `ONI_Together_API` is netstandard2.1 and a .NET Framework project cannot reference it. Avoid language or BCL features newer than that.
@@ -57,6 +86,36 @@ After any change, run `build.cmd -Configuration Release -Test` and make sure it 
 - If you add or rename a file under `MoveThisHere/Multiplayer/` that the multiplayer tests should cover, update the linked `<Compile Include>` list in `tests/MoveThisHere.Multiplayer.Tests/MoveThisHere.Multiplayer.Tests.csproj`.
 - User-facing strings go in `STRINGS.cs`; add matching entries to `MoveThisHere/ModAssets/locales/en.po` and `zh.po`.
 - Match the surrounding style: four-space indentation in most files, tabs in the `Multiplayer/` files that already use them; short XML doc comments explaining *why*.
+
+## Commit messages
+
+Every commit made with AI assistance must disclose it with an `Assisted-by` trailer at the end of the commit message, after the sign-off line if there is one:
+
+```
+Assisted-by: AGENT_NAME:MODEL_VERSION [TOOL1] [TOOL2]
+```
+
+- `AGENT_NAME` — the AI tool or framework used (e.g. `DeepSeek Harness`, `Claude`, `Copilot`).
+- `MODEL_VERSION` — the model version **without** provider prefix: `deepseek-v4-flash`, not `deepseek/deepseek-v4-flash`.
+- `[TOOL1] [TOOL2]` — optional specialised analysis tools that significantly contributed (e.g. `coccinelle`, `sparse`, `clang-tidy`). Do not list everyday tools such as git, gcc, make or text editors.
+
+Multiple tags are allowed when different AI tools were used for different parts of the contribution:
+
+```
+Assisted-by: DeepSeek Harness:deepseek-v4-flash
+Assisted-by: Claude:claude-3-opus coccinelle
+```
+
+Place the trailer last, after any other trailers such as `Co-Authored-By` (this repo has no sign-off lines):
+
+```
+fix: sync stacked removal
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: DeepSeek Harness:deepseek-v4-flash
+```
+
+Scope: code changes, configuration files, build scripts and substantially AI-generated documentation. Exempt: minor typo fixes, pure formatting changes, and changes made entirely without AI assistance.
 
 ## Docs
 
