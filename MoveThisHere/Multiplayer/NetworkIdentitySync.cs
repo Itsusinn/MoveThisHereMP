@@ -16,7 +16,7 @@ namespace MoveThisHere.Multiplayer
 	{
 		private const string TypeName = "ONI_Together.Networking.Components.NetworkIdentity";
 
-		private static bool warned;
+		private static bool reported;
 
 		private readonly Type identityType;
 		private readonly FieldInfo netIdField;
@@ -52,15 +52,19 @@ namespace MoveThisHere.Multiplayer
 
 		private static IItemNetIds Disable(string reason)
 		{
-			Warn(reason);
+			Fail(reason);
 			return null;
 		}
 
-		private static void Warn(string reason)
+		/// <summary>
+		/// Upstream drift is loud (an error, not a warning) but still a fallback:
+		/// throwing here would take the whole mod, and with it the game, down.
+		/// </summary>
+		private static void Fail(string reason)
 		{
-			if (warned) return;
-			warned = true;
-			Debug.LogWarning("[MoveThisHere/MP] item NetId sync disabled: " + reason);
+			if (reported) return;
+			reported = true;
+			Debug.LogError("[MoveThisHere/MP] item NetId sync disabled: " + reason);
 		}
 
 		public int Get(GameObject go)
@@ -73,7 +77,7 @@ namespace MoveThisHere.Multiplayer
 			}
 			catch (Exception e)
 			{
-				Warn("read failed: " + e.Message);
+				Fail("read failed: " + e.Message);
 				return 0;
 			}
 		}
@@ -93,7 +97,7 @@ namespace MoveThisHere.Multiplayer
 			}
 			catch (Exception e)
 			{
-				Warn("override failed: " + e.Message);
+				Fail("override failed: " + e.Message);
 				return false;
 			}
 		}

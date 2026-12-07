@@ -354,7 +354,7 @@ hp remove 144490 -            # 主机 144490=2026755597，客户端 144490=2142
 - `HaulingPointDespawnPacket` 现在带主机 `DropAll` 之后该格的实际 pickupable 快照（NetId / prefab / mass / temp）；客户端 `ItemDropSync` 先按 NetId 接管（从 storage 取出、`OnStore(null)` 放回世界），没有就按快照重建并 override NetId，然后删点。spill=1 时快照里没有已被 Dump 的液体，客户端只删本地副本，不会二次倾倒。
 - 最终版把“掉落后该格的全部物品”改成 `DropAll` 前后的 diff（新 NetId，或同 NetId 但质量变化），避免把同格无关的既有物品重发一遍；`mth_drop_6` 复测 144496→144495→144490 两段仍然两端同 NetId（2026755597），旧格无幽灵，日志无警告。
 - 主机这次在 144495 与已有 Cuprite 合并成 861.441，NetId 2026755597；快照是“掉落后的真实状态”，所以客户端跟的是合并后的对象，不再停留在旧背包 NetId。
-- 日志无 `item NetId sync disabled`、无 `apply dropped items failed`、无 `[MoveThisHere/MP]` 警告；`NetworkIdentitySync.TryCreate` 正常解析到 `NetworkIdentity`（失败会打一条 disable 警告）。
+- 日志无 `item NetId sync disabled`、无 `apply dropped items failed`、无 `[MoveThisHere/MP]` 警告；`NetworkIdentitySync.TryCreate` 正常解析到 `NetworkIdentity`（上游改类型/字段/方法时会打一条 `LogError`，仍回退旧行为，不崩游戏）。
 - 单测覆盖：despawn 包的 drops 字节、storage item 的 NetId 字节、客户端按 NetId 接管地面旧对象、despawn 先应用 drops 再删点；`build.cmd -Configuration Release -Test` 全过。
 
 收尾：杀进程 → 还原 colony（22 文件，`夹层.sav` 1463117 @ 22:27:11）与 `mods.json`；2.2.0 构建保留在 `dist` 和本地 mods 目录。
