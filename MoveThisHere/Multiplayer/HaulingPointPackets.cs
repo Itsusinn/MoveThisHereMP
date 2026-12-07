@@ -98,6 +98,12 @@ namespace MoveThisHere.Multiplayer
 		public string Key = string.Empty;
 		public ulong Sender;
 		public bool Request;
+		/// <summary>
+		/// The pickupables lying on the cell after the host dropped the marker's
+		/// contents (empty for a request). Sent with the removal so the client can
+		/// adopt the host's items by NetId instead of inventing local copies.
+		/// </summary>
+		public List<HaulingPointStoragePacket.Item> Dropped = new List<HaulingPointStoragePacket.Item>();
 
 		public void Serialize(BinaryWriter writer)
 		{
@@ -105,6 +111,9 @@ namespace MoveThisHere.Multiplayer
 			writer.Write(Key ?? string.Empty);
 			writer.Write(Sender);
 			writer.Write(Request);
+			writer.Write(Dropped != null ? Dropped.Count : 0);
+			if (Dropped != null)
+				foreach (var item in Dropped) HaulingPointStoragePacket.WriteItem(writer, item);
 		}
 
 		public void Deserialize(BinaryReader reader)
@@ -113,6 +122,10 @@ namespace MoveThisHere.Multiplayer
 			Key = reader.ReadString();
 			Sender = reader.ReadUInt64();
 			Request = reader.ReadBoolean();
+
+			int count = reader.ReadInt32();
+			Dropped = new List<HaulingPointStoragePacket.Item>(count < 0 ? 0 : count);
+			for (int i = 0; i < count; i++) Dropped.Add(HaulingPointStoragePacket.ReadItem(reader));
 		}
 
 		public void OnDispatched()
@@ -142,6 +155,8 @@ namespace MoveThisHere.Multiplayer
 			public string Prefab;
 			public float Mass;
 			public float Temperature;
+			/// <summary>ONI Together NetId the host item is registered under; 0 if unknown.</summary>
+			public int NetId;
 		}
 
 		public int Cell;
@@ -157,12 +172,7 @@ namespace MoveThisHere.Multiplayer
 			writer.Write(Request);
 			writer.Write(Sender);
 			writer.Write(Items.Count);
-			foreach (Item item in Items)
-			{
-				writer.Write(item.Prefab ?? string.Empty);
-				writer.Write(item.Mass);
-				writer.Write(item.Temperature);
-			}
+			foreach (Item item in Items) WriteItem(writer, item);
 		}
 
 		public void Deserialize(BinaryReader reader)
@@ -174,15 +184,26 @@ namespace MoveThisHere.Multiplayer
 
 			int count = reader.ReadInt32();
 			Items = new List<Item>(count < 0 ? 0 : count);
-			for (int i = 0; i < count; i++)
+			for (int i = 0; i < count; i++) Items.Add(ReadItem(reader));
+		}
+
+		internal static void WriteItem(BinaryWriter writer, Item item)
+		{
+			writer.Write(item.Prefab ?? string.Empty);
+			writer.Write(item.Mass);
+			writer.Write(item.Temperature);
+			writer.Write(item.NetId);
+		}
+
+		internal static Item ReadItem(BinaryReader reader)
+		{
+			return new Item
 			{
-				Items.Add(new Item
-				{
-					Prefab = reader.ReadString(),
-					Mass = reader.ReadSingle(),
-					Temperature = reader.ReadSingle(),
-				});
-			}
+				Prefab = reader.ReadString(),
+				Mass = reader.ReadSingle(),
+				Temperature = reader.ReadSingle(),
+				NetId = reader.ReadInt32(),
+			};
 		}
 
 		public void OnDispatched()

@@ -28,26 +28,35 @@ Run("State packet with bottle delivery enabled", () => CheckPacket(
 
 Run("Despawn request", () => CheckPacket(
     new HaulingPointDespawnPacket { Cell = 2, Key = "#2", Sender = 0x1020304050607080, Request = true },
-    "02 00 00 00 02 23 32 80 70 60 50 40 30 20 10 01",
-    packet => (packet.Cell, packet.Key, packet.Sender, packet.Request)));
+    "02 00 00 00 02 23 32 80 70 60 50 40 30 20 10 01 00 00 00 00",
+    packet => (packet.Cell, packet.Key, packet.Sender, packet.Request, packet.Dropped.Count)));
 
 Run("Despawn broadcast with an unnamed point", () => CheckPacket(
     new HaulingPointDespawnPacket { Cell = 3, Key = null, Sender = 1 },
-    "03 00 00 00 00 01 00 00 00 00 00 00 00 00",
-    packet => (packet.Cell, packet.Key ?? "", packet.Sender, packet.Request)));
+    "03 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00",
+    packet => (packet.Cell, packet.Key ?? "", packet.Sender, packet.Request, packet.Dropped.Count)));
+
+Run("Despawn broadcast carries the host's drops", () => CheckPacket(
+    new HaulingPointDespawnPacket
+    {
+        Cell = 4, Key = "A", Sender = 1,
+        Dropped = { new HaulingPointStoragePacket.Item { Prefab = "SandStone", Mass = 2.5f, Temperature = 300f, NetId = 9 } },
+    },
+    "04 00 00 00 01 41 01 00 00 00 00 00 00 00 00 01 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 00 00 20 40 00 00 96 43 09 00 00 00",
+    packet => (packet.Cell, packet.Key ?? "", packet.Sender, packet.Request, DescribeDropped(packet))));
 
 Run("Rename request carries both names", () => CheckPacket(
     new HaulingPointRenamePacket { Cell = 6, Key = "#2", Name = "Box", Request = true },
     "06 00 00 00 02 23 32 03 42 6F 78 01",
     packet => (packet.Cell, packet.Key, packet.Name, packet.Request)));
 
-Run("Storage broadcast carries prefab, mass and temperature", () => CheckPacket(
+Run("Storage broadcast carries prefab, mass, temperature and NetId", () => CheckPacket(
     new HaulingPointStoragePacket
     {
         Cell = 7, Key = "A", Sender = 5,
-        Items = { new HaulingPointStoragePacket.Item { Prefab = "SandStone", Mass = 2.5f, Temperature = 300f } },
+        Items = { new HaulingPointStoragePacket.Item { Prefab = "SandStone", Mass = 2.5f, Temperature = 300f, NetId = 9 } },
     },
-    "07 00 00 00 01 41 00 05 00 00 00 00 00 00 00 01 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 00 00 20 40 00 00 96 43",
+    "07 00 00 00 01 41 00 05 00 00 00 00 00 00 00 01 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 00 00 20 40 00 00 96 43 09 00 00 00",
     packet => (packet.Cell, packet.Key ?? "", packet.Request, packet.Sender, DescribeItems(packet))));
 
 Run("Storage request has no items", () => CheckPacket(
@@ -63,7 +72,10 @@ static void Run(string name, Action test)
 }
 
 static string DescribeItems(HaulingPointStoragePacket packet) =>
-    string.Join(";", packet.Items.Select(item => item.Prefab + "/" + item.Mass + "/" + item.Temperature));
+    string.Join(";", packet.Items.Select(item => item.Prefab + "/" + item.Mass + "/" + item.Temperature + "/" + item.NetId));
+
+static string DescribeDropped(HaulingPointDespawnPacket packet) =>
+    string.Join(";", packet.Dropped.Select(item => item.Prefab + "/" + item.Mass + "/" + item.Temperature + "/" + item.NetId));
 
 static void CheckPacket<TPacket, TFields>(TPacket packet, string expectedHex, Func<TPacket, TFields> fields)
     where TPacket : IPacket, new()

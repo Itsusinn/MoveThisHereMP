@@ -16,6 +16,8 @@ Run("Despawn requests clean up ghost copies only when the host cell is empty", D
 Run("Removing two stacked markers quickly sends one request per marker", StackedRemovalRequests);
 Run("Stored contents follow the host's marker and never clear it", StorageFollowsHost);
 Run("A client asks the host for contents and receives them", StorageRequest);
+Run("Client adopts the host's NetId instead of a second stack", StorageAdoptsGhost);
+Run("Removal adopts the host's dropped items before deleting the marker", DespawnAppliesDrops);
 Run("Concurrent host and client settings converge on every peer", ConcurrentSettings);
 Run("Debounced client edit survives an intervening broadcast", ClientEditDuringDebounce);
 Run("Debounced host edit is committed locally as well as broadcast", HostEditDuringDebounce);
@@ -275,6 +277,82 @@ static void StorageRequest()
     PacketSenderAPI.Pending.Clear();
 }
 
+static void StorageAdoptsGhost()
+{
+    var hostMarker = new HaulingPoint(4, "Marker");
+    var clientMarker = new HaulingPoint(4, "Marker");
+    var bridge = new FakeNetIds();
+
+    var hostItem = new UnityEngine.GameObject("SandStone", 300f, null) { NetId = 42 };
+    hostItem.Primary.Mass = 500f;
+    hostItem.Primary.Temperature = 300f;
+    hostMarker.StorageData.items.Add(hostItem);
+
+    // What the client still has on the ground where the item was picked up.
+    var ghost = new UnityEngine.GameObject("SandStone", 300f, null) { NetId = 42 };
+    ghost.Primary.Mass = 500f;
+    ghost.Primary.Temperature = 300f;
+    bridge.Objects.Add(ghost);
+
+    ItemSync.NetIds = bridge;
+    try
+    {
+        PacketSenderAPI.Pending.Clear();
+        MP.UsePeer(1, hostMarker);
+        HaulingPointNet.SendStorage(hostMarker);
+
+        var (recipient, packet) = PacketSenderAPI.Pending.Dequeue();
+        MP.UsePeer(recipient, clientMarker);
+        packet.OnDispatched();
+
+        Equal(1, clientMarker.StorageData.items.Count, "client marker holds one item");
+        Equal(true, ReferenceEquals(ghost, clientMarker.StorageData.items[0]),
+            "the stale ground object was adopted, not duplicated");
+        Equal(42, clientMarker.StorageData.items[0].NetId, "the host's NetId survived");
+    }
+    finally
+    {
+        ItemSync.NetIds = null;
+        PacketSenderAPI.Pending.Clear();
+    }
+}
+
+static void DespawnAppliesDrops()
+{
+    var marker = new HaulingPoint(8, "Marker");
+    MP.UsePeer(2, marker);
+
+    int seenCell = 0;
+    List<HaulingPointStoragePacket.Item> seen = null;
+    HaulingPoint seenPoint = null;
+    ItemSync.ApplyDropped = (cell, items, point) =>
+    {
+        seenCell = cell;
+        seen = items;
+        seenPoint = point;
+    };
+
+    try
+    {
+        var packet = new HaulingPointDespawnPacket { Cell = 8, Key = "Marker", Sender = 1 };
+        packet.Dropped.Add(new HaulingPointStoragePacket.Item
+        {
+            Prefab = "SandStone", Mass = 500f, Temperature = 300f, NetId = 42,
+        });
+
+        HaulingPointNet.ApplyDespawn(packet);
+
+        Equal(8, seenCell, "the drop snapshot is applied to the removal cell");
+        Equal(1, seen.Count, "every dropped item is applied");
+        Equal(true, ReferenceEquals(marker, seenPoint), "the marker is passed to the adoption path");
+        Equal(1, marker.Removal.Deletions, "the marker is deleted after its items were adopted");
+    }
+    finally
+    {
+        ItemSync.ApplyDropped = null;
+    }
+}
+
 static void RenameStackedMarker()
 {
     var hostNeighbor = new HaulingPoint(3, "Neighbor");
@@ -440,4 +518,21 @@ sealed class SettingsPeers
             delivery.Packet.OnDispatched();
         }
     }
+}
+
+sealed class FakeNetIds : IItemNetIds
+{
+    public readonly List<UnityEngine.GameObject> Objects = [];
+
+    public int Get(UnityEngine.GameObject go) => go != null ? go.NetId : 0;
+
+    public bool Set(UnityEngine.GameObject go, int netId)
+    {
+        if (go == null) return false;
+        go.NetId = netId;
+        if (!Objects.Contains(go)) Objects.Add(go);
+        return true;
+    }
+
+    public UnityEngine.GameObject Find(int netId) => Objects.Find(go => go != null && go.NetId == netId);
 }

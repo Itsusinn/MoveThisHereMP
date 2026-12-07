@@ -322,6 +322,10 @@ namespace MoveThisHere.Multiplayer
 
 		/// <summary>Host side: tell every client the building is gone.</summary>
 		public static void BroadcastDespawn(int cell, string key)
+			=> BroadcastDespawn(cell, key, null);
+
+		/// <summary>Host side: removal plus the pickupables it left on the cell.</summary>
+		public static void BroadcastDespawn(int cell, string key, List<HaulingPointStoragePacket.Item> dropped)
 		{
 			if (!MP.InSession) return;
 
@@ -330,7 +334,8 @@ namespace MoveThisHere.Multiplayer
 				Cell = cell,
 				Key = key ?? string.Empty,
 				Sender = MP.LocalId,
-				Request = false
+				Request = false,
+				Dropped = dropped ?? new List<HaulingPointStoragePacket.Item>(),
 			};
 
 			try { PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable); }
@@ -361,6 +366,13 @@ namespace MoveThisHere.Multiplayer
 			}
 
 			var point = Find(packet.Cell, packet.Key, out _, out _);
+
+			// The removal packet also carries what the host dropped. Adopt those
+			// objects (or spawn the missing ones) before deleting the marker, so its
+			// local contents copy is not the only thing the client ends up with.
+			if (packet.Dropped != null && packet.Dropped.Count > 0 && ItemSync.ApplyDropped != null)
+				ItemSync.ApplyDropped(packet.Cell, packet.Dropped, point);
+
 			if (point == null) return;
 
 			var remote = point.GetComponent<DeconstructableHaulingPoint>();

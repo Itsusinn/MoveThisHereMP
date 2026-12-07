@@ -11,6 +11,7 @@
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointPackets.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointRenamePatch.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointSliderPatch.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/ItemSync.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/SessionRole.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/StorageContents.cs" LinkBase="Production" />
   </ItemGroup>
