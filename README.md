@@ -131,7 +131,6 @@ Notes:
 
 - The scripts never move or write saves or `mods.json`; they only start processes. Pass `-KleiRoot <dir>` to send the game's profile there as well (the redirect begins at the main menu, so the real profile is still read during mod loading).
 - Use a separate harness directory per instance; each harness tracks its own read offset.
-- Result lines carry local timestamps, like `Player.log`, not UTC.
 - The mod harness also runs without ONI Together (single player), which scripts the "behaves like the original mod" checks as well as the multiplayer ones.
 - Auto-hosting still goes through the game's own save load: if the save was made with a different mod set, the "mods differ" confirmation can appear and pause the simulation until someone clicks it.
 - Wait for `hp status` to report `session=True` before driving gameplay commands; before that each instance runs as single player and nothing is synced.
