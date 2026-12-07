@@ -179,6 +179,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 3. **Matching mod versions required:** All peers must run the same versions of ONI Together and MoveThisHere, per ONI Together's protocol and mod validation.
 4. **Blueprint settings are not synced:** settings applied by the Blueprints mod are set on each peer that runs the blueprint, but not sent over the network, because stacked markers may not have matching names yet. Adjust the marker afterwards (or use copy settings) to sync them.
 5. **Unknown session role:** if ONI Together reports neither host nor client (API drift), the peer is treated as a client and one `[MoveThisHere/MP]` warning is logged. On a host this disables Auto-Drop and removal for that session.
+6. **`Lookup failed` log lines are ONI Together's, not this mod's:** in a session ONI Together periodically logs `[Registry] Lookup failed ... NetId ... not found` for network ids that exist on one peer only (entity spawn / net-id reconciliation gaps). Hauling points are not among them: a marker's NetId is deterministic (cell + prefab + object layer), removal unregisters it, and ONI Together's own `BuildingComplete.OnCleanUp` broadcast removes the client copy too. Running the same session with this mod disabled reproduces the same ids and rate, so treat the lines as log noise; they do not indicate a marker that went missing on the other peer.
 
 ### In-game test plan
 

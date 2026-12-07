@@ -22,7 +22,7 @@ MoveThisHere 在「单机双实例 LAN 联机」实测之后，还需要做的�
 
 ---
 
-## P0 定位客户端 `Lookup failed` 刷屏 — `TODO`
+## P0 定位客户端 `Lookup failed` 刷屏 — `DONE`
 
 **现象**：搬运点自毁后，客户端持续输出
 
@@ -32,19 +32,38 @@ MoveThisHere 在「单机双实例 LAN 联机」实测之后，还需要做的�
 
 **证据**（本轮）：15 秒内从 223 条涨到 237 条，约 1 条/秒；集中在 5 个 netId 上反复查询（`-1631548610` 77 次、`1158825635` 62 次、`288401429` 44 次、`1156174501` 34 次，另有少量 `0`）。注册表 Count 已从 712 降到 710，说明对象确实被移除了，但仍有同步源在按旧 netId 轮询。
 
-**目标**：回答一个问题——这串日志是不是本模组的 despawn 路径造成的？
+**结论（2026-12-07，双实例日志 + ONI Together v0.8.1_1 源码）**：不是本模组的 despawn 路径造成的。这些日志是 ONI Together 自己按同步周期查询对端不存在的 netId 产生的，属上游日志噪音。
 
-**做法**：
+1. **刷屏的 netId 不是搬运点。** 搬运点的 NetId 是确定值
+   `cell ^ Tag("HaulingPoint") ^ ObjectLayer(44)`
+   （`NetIdHelper.GetDeterministicBuildingId`；`Hash.SDBMLower` 已按 `char.ToLowerInvariant` 用实际游戏 DLL 的 IL 复算）：
+   cell 145751 → `992887045`，cell 145755 → `992887049`。
+   两份日志里 `992887045` 一次都没出现；`992887049` 只在主机 11:57:58.626 出现一次——正是收到客户端 `BuildPacket` 后、主机新建筑尚未注册的瞬间。刷屏的 4 个 id 按同一公式反推不出任何合法格子。
+2. **删除不会留下悬空 netId。** `DeleteObject()`（`Assembly-CSharp-firstpass` 的 `TracesExtesions`）走
+   `UnityEngine.Object.Destroy → KMonoBehaviour.OnDestroy → OnCleanUp`，于是
+   `NetworkIdentity.OnCleanUp` 调用 `NetworkIdentityRegistry.Unregister`；注册表 Count 也确实从 712→711→710 干净下降。更关键的是 `TryGet` 只在字典里没有该 id 时打印 `not found`，命中一个已销毁对象是静默删除、不打印。
+3. **ONI Together 自己也是直接删。** 客户端拆除广播 `DeconstructCompletePacket.OnDispatched` 对目标同样调用 `go.DeleteObject()`；日志 12:10:42.824 的 `Removing destroyed building at cell 145751 ... on client` 就是它的路径。主机侧 `BuildingComplete.OnCleanUp` 的 prefix 还会自动广播这条拆除包——搬运点的删除即使不经过本模组，也已由 ONI Together 的通用建筑销毁同步覆盖。
+4. **时间线对不上。** 本轮持续刷屏的第一条是客户端 12:10:27.658，而本会话第一次搬运点拆除是 12:10:42.824（客户端日志的 `DeconstructCompletePacket`，cell 145751）——刷屏比第一次拆除早 15 秒；更早的 #1~#3 在 11:56:54（重连完成后 2 秒），比第一个搬运点放置（11:57:33）还早约 40 秒。持续最久的 `1158825635` 从重连那一刻就在失败。
+5. **与动画同步的活动量同起同落。** 主机 `[AnimSync] sends(activity)` 在 12:10:16 的窗口仍是 0，12:10:47 的窗口变成 47/30s，此后 60~72/30s；客户端刷屏也从 12:10:27 开始加密，同一秒还有 4 条生物（LightBugBaby）的 `BuildingConfigPacket`。`AnimSyncPacket` / `PlayAnimPacket` 对每个 id 都调用 `TryGet`，对端没有该 id 就打印一条——这是实体 NetId 在两端不一致（生物 / 新生成实体）的典型表现。
 
-1. 关闭 MoveThisHere（`mods.json` 或模组菜单），重启双实例，同存档开一局 LAN，观察 3 分钟，统计 `Lookup failed` 条数与 netId 分布。
-2. 基线也刷 → 归因 ONI Together，写入 README「已知限制」并考虑上游 issue。
-3. 只有开模组才刷 → 检查
-   `MoveThisHere/Multiplayer/HaulingPointNet.ApplyDespawn` 与
-   `DeconstructableHaulingPoint.RemoteDelete()`：
-   客户端直接 `gameObject.DeleteObject()`，绕过了 ONI Together 的销毁同步，可能在它的注册表里留下悬空 netId。评估在删除后清理注册表（API 若支持）或改走它的销毁通道。
-4. 顺手记录：`[GroundItemPickedUpPacket] Pickupable NetId ... not yet registered; queued pending removal` 与掉落在客户端的时序关系。
+**基线对照（2026-12-07）**：在 `mods.json` 里只禁用 MoveThisHere（ONI Together 保持启用），同一存档、同一双实例 LAN 流程跑 3 分钟：
 
-**验收**：能明确回答「是否由本模组引起」，并给出修复方案或上游结论；结论写进 README。
+- 观赛窗口 `12:46:40–12:49:40`：**173 条日志 / 1203 次查询**（#2766→#3969，约 6.7 次/秒），10 个不同 netId；
+- 热门 id 与开模组时完全重合：`1308819786` 74 次、`1158825635` 53 次、`-1631548610` 29 次、`1156174501` 10 次、`288401429` 2 次；整个基线会话共 16 个不同 netId，与开模组会话的交集为 `1156174501`、`1158825635`、`1308819786`、`-1631548610`、`288401429`、`301481648`；
+- 开模组会话同等长度的运行窗口 `12:09:12–12:12:12` 为 97 条日志 / 627 次查询（#9→#636），热门 id 同样是 `-1631548610`、`1158825635`、`1156174501`。
+
+**结论**：关掉本模组后刷屏照旧、量级相当甚至更多，P0 明确归因 ONI Together，不是本模组的 despawn 路径。测试后 `mods.json` 与 `夹层` 存档目录已从备份还原。
+
+**测试存档 A/B（2026-12-07，`测试` 存档，同一存档分别开/关本模组，各 3 分钟运行窗口）**：
+
+- 开 MoveThisHere（`13:07:50–13:10:50`，主机 `sends(activity)=10~15/30s`，确认在跑）：客户端 3 条日志 / 9 次查询；主机 35 条 / 132 次，热门 id `-949766068`（28 次）。
+- 关 MoveThisHere（`13:16:00–13:19:00`，主机 `sends(activity)=6~19/30s`）：客户端 4 条 / 10 次；主机 7 条 / 10 次，热门 id `1214594328`（6 次）。
+- 该存档二进制中不含 `HaulingPoint`，两轮都没有搬运点；两轮所有刷屏 id 用 `id ^ Tag("HaulingPoint") ^ 44` 反推都落到非法格子，不是搬运点。
+- 客户端两轮几乎一致（9 vs 10 次）；主机多出的 `-949766068` 不是搬运点，属于同类的实体同步缺口（生物/实体 NetId 两端不一致），与本模组的 despawn 路径无关。
+
+测试后 `mods.json` 与 `测试` 存档目录已从备份还原（2026-12-07 20:54:40 版本）。
+
+**附带记录**：客户端 11 条 `queued pending removal`（`StoreItemPacket` / `GroundItemPickedUpPacket`）与掉落物在客户端未生成有关，是 README 已知限制 #1 的既有问题；前者是一次性入队，和这里按同步周期反复查询不是同一条链路。
 
 ---
 
