@@ -5,13 +5,14 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 - 行为与测试清单：[README.md](README.md)（*In-game test plan* 是逐项验收表）
 - 操作与证据：[MEMORY.md](MEMORY.md)（§3 脚本化实测、§7 已查清的上游行为）
-- 最后更新：2026-12-08
+- 最后更新：2026-12-18
 - 证据该写哪：AGENTS.md *Where evidence goes*
 
 ## 现在（Now）
 
 1. 环境清理：确认 `_mt_backup_20261207_155202` 无需回滚后删除。
-2. 新工作按 README 的 *In-game test plan* 增补；PLAN 只留状态和链接。
+2. `DOING` 拖动建造重复蓝图（上游 ONI Together 0.8.2 每次 `TryBuild` 都发包；[上游 PR #309](https://github.com/Lyraedan/Oxygen_Not_Included_Together/pull/309) 尚未合并）：本模组在发送端只放行真正落位的 `TryBuild`，接收端对非搬运点丢弃同格重复订单；搬运点同格堆叠保持允许。单测通过，双实例待实测（README *Placement*，测试计划新增未勾选条目）。
+3. 新工作按 README 的 *In-game test plan* 增补；PLAN 只留状态和链接。
 
 ## P2 验收项 — `DONE`
 

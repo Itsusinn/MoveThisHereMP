@@ -169,6 +169,15 @@ namespace MoveThisHere
 					return false;
                 }
             }
+
+            /// <summary>
+            /// Lets the multiplayer placement filter distinguish a queued build or
+            /// tile replacement from a repeated TryBuild call that placed nothing.
+            /// </summary>
+            public static void Postfix(GameObject __result)
+            {
+                if (__result != null) BuildTool_HaulingPointPlacement_Patch.NoteInstantiated();
+            }
         }
     }
 

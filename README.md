@@ -107,6 +107,8 @@ Harness commands (results are one line per command, so they can be asserted on):
 | `hp list [cell]` | one line per marker: cell, name, capacity, stored mass, three toggles, NetId |
 | `hp dump [name]` | JSON snapshot of every marker (same fields plus stored items) to `<dir>\mth_<name>.json` |
 | `hp build <cell> [drag]` | places a hauling point through `BuildTool.TryBuild`, the path a click takes; `drag` continues the drag that the previous build started, so a repeated event on the same cell is rejected by the tool (as it is for a real drag) |
+| `hp vbuild <prefab> <cell> <element> [drag]` | places any building through `BuildTool.TryBuild`; `drag` continues the drag without re-activating the tool, for reproducing drag build packets |
+| `hp vcount <prefab> <cell>` | counts blueprints and completed buildings of that prefab on the cell (previews excluded) |
 | `hp cap <cell> <name\|-> <kg>` | sets the capacity slider to an exact value |
 | `hp toggle <cell> <name\|-> bottle\|drop\|spill <0\|1>` | presses the matching user-menu button |
 | `hp rename <cell> <name> <new>` | renames through `UserNameable.SetName` (a client asks the host) |
@@ -175,9 +177,11 @@ ONI Together synchronises vanilla flows (build tool, deconstruct, side screens).
 
 #### 1. Placement
 
-`Multiplayer/BuildToolPatch.cs` records the object on the target cell's `MovePlacer` layer before `TryBuild`. The ONI Together postfix sends a `BuildPacket` for a hauling point only when a new marker appears on that layer, filtering rejected placements and repeated drag events while still allowing a new marker to share a cell with an existing one.
+`Multiplayer/BuildToolPatch.cs` snapshots the target cell's `ObjectLayer` and `ReplacementLayer` objects before `TryBuild`; the `BuildingDef.Instantiate` postfix in `MoveThisHere_Patch.cs` notes when a queued build or tile replacement creates an object during the call. ONI Together's postfix may send a `BuildPacket` only when that `TryBuild` call actually placed something: `Instantiate` returned an object or one of the grid slots changed (instant builds, including hauling points). ONI Together up to 0.8.2 sends a packet for every `TryBuild` call, including the repeated calls a drag produces on the cell it handled last, which stacked duplicate blueprints on the receiving peer. Filtering every building this way covers rejected placements and repeated drag events while still allowing a new marker to share a cell with an existing one.
 
-The patch sets `DebugHandler.InstantBuildMode` during the ONI Together postfix and restores it on exit, leaving the local tool on its normal placement path. `Multiplayer/BuildMaterialPatch.cs` also applies the mod's Vacuum material and temperature when debug or sandbox instant build bypasses `Instantiate`.
+For hauling points the patch sets `DebugHandler.InstantBuildMode` during the ONI Together postfix and restores it on exit, leaving the local tool on its normal placement path. `Multiplayer/BuildMaterialPatch.cs` also applies the mod's Vacuum material and temperature when debug or sandbox instant build bypasses `Instantiate`.
+
+The receiving side guards against a duplicate order as well: `Multiplayer/BuildPacketPatch.cs` skips a `BuildPacket` for a non-hauling-point building when the same def is already on that cell (blueprint or completed) or when the same cell + prefab + layer was already ordered in that frame. Hauling points are deliberately excluded because stacking several markers on one cell is a supported feature, not a duplicate.
 
 Client-originated placements reach every peer without extra relay code: `BuildPacket` is not `IBulkablePacket`, so `SendToAllOtherPeers` wraps it in `HostBroadcastPacket`, which the host dispatches locally and rebroadcasts to every client except the sender.
 
@@ -245,7 +249,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 
 | Feature | Synced by |
 |---|---|
-| Building placement | ONI Together `BuildPacket` after a confirmed placement |
+| Building placement | ONI Together `BuildPacket` after a confirmed placement; both peers filter repeated drag events (`Multiplayer/BuildToolPatch.cs`, `Multiplayer/BuildPacketPatch.cs`) |
 | Building removal / Auto-Drop | `HaulingPointDespawnPacket` (this mod, addressed by cell + name; ONI Together's cell + layer deconstruct is filtered for hauling points) |
 | Dropped items | `HaulingPointDespawnPacket` carries the host's post-drop cell snapshot (NetId, prefab, mass, temperature); clients adopt those objects or recreate them |
 | Capacity slider | `HaulingPointStatePacket` (this mod); ONI Together's generic slider sync is suppressed for hauling points |
@@ -273,6 +277,7 @@ Run with a host and one or two clients (two or three machines):
 - [ ] **Client A places one in a 3-player session → host and client B both see it.**
 - [x] **Place a hauling point on a cell already occupied by a vanilla building → it appears on every peer (the case ONI Together's validation rejects).** (Verified 2026-12-07: built on a Ladder cell, 144488; both peers list the marker and the Ladder's `dump` record is unchanged.)
 - [x] Drag a row of markers, including repeated drag events on the same cell without rotating → all peers agree on the marker count and material. (Verified 2026-12-07: the client dragged 146397–146401 with a repeated `hp build 146398 drag`; five markers with identical cells and NetIds on both peers, the repeat added none.)
+- [ ] **Drag (or script repeated `TryBuild` calls on one cell) a vanilla building such as a Tile with extra events on the same cell → the other peer has one blueprint per cell, not stacked copies.** (Run `hp vbuild <prefab> <cell> <element>` and then `hp vbuild <prefab> <cell> <element> drag`; check `hp vcount <prefab> <cell>` on both peers.)
 - [x] Place one on a solid tile → rejected everywhere. (Verified 2026-12-07: cell 143856 is `SandStone`, `solid=true`; rejected on host and client, no marker on either.)
 - [x] Client moves the capacity slider → host and client show the same value. (Verified 2026-12-07: 425 → 9480 kg from the host, 3936 kg from the client.)
 - [x] **With the client's panel open, change the capacity on the host → the client's slider and number field update without reopening the panel.** (Verified 2026-12-07, both directions.)

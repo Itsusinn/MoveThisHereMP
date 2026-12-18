@@ -8,6 +8,8 @@ using UnityEngine;
 // production patch handlers and packet handlers without loading Unity.
 namespace UnityEngine
 {
+    public class Component { }
+
     public static class Object
     {
         public static HaulingPoint[] Points = [];
@@ -20,8 +22,13 @@ namespace UnityEngine
         public float Temperature = temperature;
         public PrimaryElement Primary = new();
         public Pickupable PickupableComponent;
+        public Building BuildingComponent;
+        public Constructable ConstructableComponent;
+        public BuildingComplete CompleteComponent;
         public int NetId;
-        public T GetComponent<T>() where T : class => (marker as T) ?? (PickupableComponent as T) ?? (Primary as T);
+        public T GetComponent<T>() where T : class =>
+            (marker as T) ?? (PickupableComponent as T) ?? (Primary as T) ??
+            (BuildingComponent as T) ?? (ConstructableComponent as T) ?? (CompleteComponent as T);
         public Tag PrefabID() => new(Material);
         public void SetActive(bool active) { }
     }
@@ -35,10 +42,11 @@ namespace UnityEngine
     public static class Time
     {
         public static float unscaledTime = 1f;
+        public static int frameCount = 1;
     }
 }
 
-public enum ObjectLayer { MovePlacer }
+public enum ObjectLayer { MovePlacer, Building, NumLayers }
 public enum Orientation { Default, Rotated }
 public record Tag(string Name)
 {
@@ -55,6 +63,14 @@ public sealed class Pickupable
 {
     public Storage storage;
 }
+
+public sealed class Building : UnityEngine.Component
+{
+    public BuildingDef Def;
+}
+
+public sealed class Constructable : UnityEngine.Component { }
+public sealed class BuildingComplete : UnityEngine.Component { }
 
 public sealed class Storage
 {
@@ -107,7 +123,7 @@ public static class Grid
     public enum SceneLayer { Ore }
 
     public static readonly bool[] Solid = new bool[16];
-    public static readonly GameObject[,] Objects = new GameObject[Solid.Length, 1];
+    public static readonly GameObject[,] Objects = new GameObject[Solid.Length, (int)ObjectLayer.NumLayers];
     public static bool IsValidCell(int cell) => cell >= 0 && cell < Solid.Length;
     public static int PosToCell(HaulingPoint point) => point.Cell;
     public static Vector3 CellToPosCCC(int cell, SceneLayer layer) => default;
@@ -122,13 +138,18 @@ public sealed class BuildingDef(string prefabId)
 {
     public string PrefabID = prefabId;
     public ObjectLayer ObjectLayer = ObjectLayer.MovePlacer;
+    public ObjectLayer ReplacementLayer = ObjectLayer.NumLayers;
 
     public GameObject Build(int cell, Orientation orientation, object scene, IList<Tag> elements,
         float temperature, string facade, bool playsound, float time)
     {
         BuildingDef_HaulingPointMaterial_Patch.Prefix(this, ref elements, ref temperature);
         var marker = PrefabID == HaulingPointConfig.Id ? new HaulingPoint(cell, "Marker") : null;
-        var building = new GameObject(elements[0].Name, temperature, marker);
+        var building = new GameObject(elements[0].Name, temperature, marker)
+        {
+            BuildingComponent = new Building { Def = this },
+        };
+        if (marker == null) building.CompleteComponent = new BuildingComplete();
         Grid.Objects[cell, (int)ObjectLayer] = building;
         return building;
     }
@@ -142,7 +163,9 @@ public static class DebugHandler
 public static class Assets
 {
     public static readonly BuildingDef HaulingPoint = new(HaulingPointConfig.Id);
-    public static BuildingDef GetBuildingDef(string prefabId) => prefabId == HaulingPointConfig.Id ? HaulingPoint : null;
+    public static readonly BuildingDef Drywall = new("Drywall") { ObjectLayer = ObjectLayer.Building };
+    public static BuildingDef GetBuildingDef(string prefabId)
+        => prefabId == HaulingPointConfig.Id ? HaulingPoint : prefabId == Drywall.PrefabID ? Drywall : null;
     public static GameObject GetPrefab(Tag tag) => new(tag.Name, 293.15f, null);
 }
 

@@ -134,6 +134,7 @@ namespace MoveThisHere.Dev
             {
                 case "help":
                     return "help | status | list [cell] | dump [name] | build <cell> [drag] | "
+                         + "vbuild <prefab> <cell> <element> [drag] | vcount <prefab> <cell> | "
                          + "cap <cell> <name|-> <kg> | toggle <cell> <name|-> bottle|drop|spill <0|1> | "
                          + "rename <cell> <name> <new> | remove <cell> <name> | "
                          + "fill <cell> <name> <element|prefab> <kg> | select <cell> <name> | "
@@ -179,6 +180,27 @@ namespace MoveThisHere.Dev
                     bool keepDragCell = command.Arguments.Length > 1
                         && string.Equals(command.Arguments[1], "drag", StringComparison.OrdinalIgnoreCase);
                     return Build(cell, keepDragCell);
+                }
+
+                case "vbuild":
+                {
+                    if (!InGame()) return "not in game";
+                    string prefab = Arg(command.Arguments, 0);
+                    if (prefab == null) throw new ArgumentException("prefab is required");
+                    int cell = CellArg(command.Arguments, 1);
+                    string element = Arg(command.Arguments, 2) ?? "SandStone";
+                    bool keepDragCell = command.Arguments.Length > 3
+                        && string.Equals(command.Arguments[3], "drag", StringComparison.OrdinalIgnoreCase);
+                    return BuildVanilla(prefab, cell, element, keepDragCell);
+                }
+
+                case "vcount":
+                {
+                    if (!InGame()) return "not in game";
+                    string prefab = Arg(command.Arguments, 0);
+                    if (prefab == null) throw new ArgumentException("prefab is required");
+                    int cell = CellArg(command.Arguments, 1);
+                    return "count=" + CountBuildings(prefab, cell) + " prefab=" + prefab + " cell=" + cell;
                 }
 
                 case "cap":
@@ -430,6 +452,69 @@ namespace MoveThisHere.Dev
             }
             if (warning != null) return "nothing placed, BuildTool threw: " + warning;
             return "nothing placed (invalid location?)";
+        }
+
+        /// <summary>
+        /// Same TryBuild path a click takes, for any building def, so a drag test
+        /// can run against a vanilla building (for example a Tile blueprint).
+        /// On a continued drag the element argument is ignored because the tool
+        /// keeps the selected elements and orientation from its activation.
+        /// </summary>
+        private static string BuildVanilla(string prefab, int cell, string element, bool keepDragCell)
+        {
+            var def = Assets.GetBuildingDef(prefab);
+            if (def == null) return "unknown def " + prefab;
+            if (!Grid.IsValidCell(cell)) return "invalid cell " + cell;
+
+            var tool = BuildTool.Instance;
+            if (tool == null) return "no BuildTool";
+
+            int before = CountBuildings(prefab, cell);
+
+            var tryBuild = AccessTools.Method(typeof(BuildTool), "TryBuild", new[] { typeof(int) });
+            if (tryBuild == null) return "BuildTool.TryBuild not found";
+
+            var traverse = Traverse.Create(tool);
+            bool active = keepDragCell && traverse.Field("def").GetValue<BuildingDef>() == def;
+            if (!active)
+            {
+                try { PlanScreen.Instance?.CopyBuildingOrder(def, "DEFAULT_FACADE"); }
+                catch (Exception e) { Debug.LogWarning("[MoveThisHere/Dev] plan screen selection failed: " + e); }
+
+                var elements = new List<Tag> { TagManager.Create(element) };
+                tool.Activate(def, elements, "DEFAULT_FACADE");
+                traverse = Traverse.Create(tool);
+                traverse.Field("lastDragCell").SetValue(-1);
+            }
+            traverse.Field("buildingOrientation").SetValue(Orientation.Neutral);
+
+            string warning = null;
+            try { tryBuild.Invoke(tool, new object[] { cell }); }
+            catch (Exception e) { warning = DescribeException(e); }
+
+            int after = CountBuildings(prefab, cell);
+            return "vbuild " + prefab + " cell=" + cell + " count " + before + "->" + after
+                + (warning != null ? " (warning: " + warning + ")" : string.Empty);
+        }
+
+        /// <summary>
+        /// Counts real blueprints/completed buildings of one prefab on a cell.
+        /// Building previews also carry a Building component, so only objects with
+        /// Constructable or BuildingComplete are counted.
+        /// </summary>
+        private static int CountBuildings(string prefab, int cell)
+        {
+            int count = 0;
+            foreach (var building in UnityEngine.Object.FindObjectsOfType<Building>())
+            {
+                if (building == null || building.Def == null) continue;
+                if (building.Def.PrefabID != prefab) continue;
+                if (Grid.PosToCell(building) != cell) continue;
+                if (building.GetComponent<Constructable>() == null
+                    && building.GetComponent<BuildingComplete>() == null) continue;
+                count++;
+            }
+            return count;
         }
 
         private static bool InGame() => Game.Instance != null;

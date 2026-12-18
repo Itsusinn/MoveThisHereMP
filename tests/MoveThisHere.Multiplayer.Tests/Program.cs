@@ -6,6 +6,9 @@ using ONI_Together_API.Networking;
 var failures = 0;
 Run("Repeated TryBuild does not create a remote marker", RepeatedBuild);
 Run("A new marker on a cell with an existing marker is sent", StackedBuild);
+Run("A repeated vanilla TryBuild sends no packet", RepeatedVanillaBuild);
+Run("A queued vanilla placement is still sent", QueuedVanillaBuild);
+Run("Duplicate incoming vanilla build orders are skipped", DuplicateVanillaPackets);
 Run("A solid cell is rejected locally and on the receiving peer", SolidCellBuild);
 Run("Local and remote markers both use Vacuum", PlacementMaterial);
 Run("Native instant build uses the same material and temperature", InstantPlacementMaterial);
@@ -84,6 +87,56 @@ static void SolidCellBuild()
     finally { Grid.Solid[cell] = false; }
 }
 
+static void RepeatedVanillaBuild()
+{
+    MP.UsePeer(1);
+    const int cell = 7;
+    Grid.Objects[cell, (int)ObjectLayer.Building] = null;
+
+    var first = TryBuildDef(Assets.Drywall, cell, createsBuilding: true, viaInstantiate: true);
+    Equal(true, first != null, "The actual placement was sent");
+    Equal(false, first.InstantBuild, "A vanilla placement keeps its real instant-build flag");
+
+    var repeated = TryBuildDef(Assets.Drywall, cell, createsBuilding: false, viaInstantiate: false);
+    Equal<BuildPacket>(null, repeated, "A repeated TryBuild on the same cell sent no packet");
+}
+
+static void QueuedVanillaBuild()
+{
+    MP.UsePeer(1);
+    const int cell = 9;
+    Grid.Objects[cell, (int)ObjectLayer.Building] = null;
+
+    var packet = TryBuildDef(Assets.Drywall, cell, createsBuilding: true, viaInstantiate: true);
+    Equal(true, packet != null, "BuildingDef.Instantiate marked the call as placed");
+    Equal<UnityEngine.GameObject>(null, Grid.Objects[cell, (int)ObjectLayer.Building],
+        "The queued object is not registered on the layer yet");
+}
+
+static void DuplicateVanillaPackets()
+{
+    MP.UsePeer(2);
+    const int cell = 10;
+    Grid.Objects[cell, (int)ObjectLayer.Building] = null;
+    UnityEngine.Time.frameCount++;
+
+    var packet = new BuildPacket(cell, false) { PrefabID = Assets.Drywall.PrefabID };
+    Equal(true, BuildPacketPatch.Prefix(packet), "The first order was allowed");
+    Equal(false, BuildPacketPatch.Prefix(packet), "A repeat in the same frame was skipped");
+
+    Grid.Objects[cell, (int)ObjectLayer.Building] = new UnityEngine.GameObject("Unobtanium", 293f, null)
+    {
+        BuildingComponent = new Building { Def = Assets.Drywall },
+        ConstructableComponent = new Constructable(),
+    };
+    UnityEngine.Time.frameCount++;
+    Equal(false, BuildPacketPatch.Prefix(packet), "An existing blueprint on the cell was skipped");
+
+    Grid.Objects[cell, (int)ObjectLayer.Building].CompleteComponent = new BuildingComplete();
+    UnityEngine.Time.frameCount++;
+    Equal(false, BuildPacketPatch.Prefix(packet), "An existing complete building on the cell was skipped");
+}
+
 static void InstantPlacementMaterial()
 {
     DebugHandler.InstantBuildMode = true;
@@ -107,6 +160,27 @@ static (UnityEngine.GameObject Local, UnityEngine.GameObject Remote) PlaceOnce()
     Grid.Objects[cell, 0] = null;
     BuildPacketPatch.Prefix(packet);
     return (local, Grid.Objects[cell, 0]);
+}
+
+static BuildPacket TryBuildDef(BuildingDef def, int cell, bool createsBuilding, bool viaInstantiate)
+{
+    var tool = new BuildTool { Def = def };
+    BuildTool_HaulingPointPlacement_Patch.Prefix(tool, cell, def, out var previous);
+    try
+    {
+        if (createsBuilding)
+        {
+            if (viaInstantiate)
+                BuildTool_HaulingPointPlacement_Patch.NoteInstantiated();
+            else
+                def.Build(cell, Orientation.Default, null, [new Tag("Vacuum")], 293.15f, "DEFAULT_FACADE", false, 0);
+        }
+
+        bool send = BuildTool_HaulingPointPlacement_Patch.BeforeMultiplayerPostfix(tool, cell, out var savedFlag);
+        try { return send ? new BuildPacket(cell, false) { PrefabID = def.PrefabID } : null; }
+        finally { BuildTool_HaulingPointPlacement_Patch.AfterMultiplayerPostfix(savedFlag); }
+    }
+    finally { BuildTool_HaulingPointPlacement_Patch.Finalizer(previous); }
 }
 
 // Model the two TryBuild paths and ONI Together's postfix as
