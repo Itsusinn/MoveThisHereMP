@@ -17,7 +17,6 @@ namespace MoveThisHere.Multiplayer
 		private const float PollSeconds = 2f;
 
 		private static bool initialized;
-		private static float nextPoll;
 
 		internal static void Init()
 		{
@@ -38,30 +37,42 @@ namespace MoveThisHere.Multiplayer
 
 		internal static void Tick()
 		{
-			if (!MP.InSession || MP.Role != SessionRole.Client || Game.Instance == null)
+			var index = HaulingPointIndex.Current;
+			if (index == null) return;
+			if (MP.Role != SessionRole.Client)
 			{
 				// A new session starts with whatever this client has; old answers do not apply.
-				HaulingPointNet.ClearConfirmedStorage();
-				FilterSync.EndClientSession();
+				index.ConfirmedStorage.Clear();
+				index.FilterSession = null;
 				return;
 			}
-			if (Time.unscaledTime < nextPoll) return;
-			nextPoll = Time.unscaledTime + PollSeconds;
+			if (Time.unscaledTime < index.NextPoll) return;
+			index.NextPoll = Time.unscaledTime + PollSeconds;
 
+			// Resolve uniqueness once for the batch, even for a large stack.
+			var points = index.Snapshot();
 			var present = new HashSet<(int Cell, string Key)>();
-			foreach (var point in UnityEngine.Object.FindObjectsOfType<HaulingPoint>())
+			var ambiguous = new HashSet<(int Cell, string Key)>();
+			foreach (var point in points)
 			{
-				if (point == null || point.Removing) continue;
+				if (!index.IsLive(point)) continue;
 				var key = (Grid.PosToCell(point), HaulingPointNet.NameOf(point));
-				present.Add(key);
-				point.Filters.Poll(point);
-				if (HaulingPointNet.IsStorageConfirmed(key.Item1, key.Item2)) continue;
-
-				// Unconfirmed marker: ask once per poll until the host answers.
-				HaulingPointNet.RequestStorage(point);
+				if (!present.Add(key)) ambiguous.Add(key);
 			}
+			index.ConfirmedStorage.IntersectWith(present);
 
-			HaulingPointNet.PruneConfirmedStorage(present);
+			int version = index.AddressVersion;
+			foreach (var point in points)
+			{
+				if (index != HaulingPointIndex.Current) return;
+				if (!index.IsLive(point)) continue;
+				var key = (Grid.PosToCell(point), HaulingPointNet.NameOf(point));
+				// A synchronous callback may have changed the stack since the snapshot.
+				bool resolved = version == index.AddressVersion;
+				if (!resolved || !ambiguous.Contains(key)) point.Filters.Poll(point, resolved);
+				if (index == HaulingPointIndex.Current && index.IsLive(point) && !index.ConfirmedStorage.Contains(key))
+					HaulingPointNet.RequestStorage(point);
+			}
 		}
 	}
 

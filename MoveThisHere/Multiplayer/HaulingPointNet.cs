@@ -19,14 +19,6 @@ namespace MoveThisHere.Multiplayer
 	{
 		private const float RequestCooldown = 1f;
 
-		/// <summary>
-		/// Removal requests this client sent recently, per marker (cell + name).
-		/// A repeat click inside the cooldown is dropped, but removing a second
-		/// marker stacked on the same cell is not.
-		/// </summary>
-		private static readonly Dictionary<(int Cell, string Key), float> LastRequestAt =
-			new Dictionary<(int Cell, string Key), float>();
-
 		internal struct PendingState
 		{
 			private const float DebounceSeconds = 0.2f;
@@ -74,14 +66,10 @@ namespace MoveThisHere.Multiplayer
 			keyTaken = false;
 			if (!Grid.IsValidCell(cell)) return null;
 
-			var all = UnityEngine.Object.FindObjectsOfType<HaulingPoint>();
 			HaulingPoint match = null;
 			key ??= string.Empty;
-			foreach (var candidate in all)
+			foreach (var candidate in HaulingPointIndex.At(cell))
 			{
-				if (candidate == null || candidate.Removing) continue;
-				if (Grid.PosToCell(candidate) != cell) continue;
-
 				cellHasPoint = true;
 				if (NameOf(candidate) != key) continue;
 				if (keyTaken) return null;
@@ -261,35 +249,22 @@ namespace MoveThisHere.Multiplayer
 			// The host is the writer; a broadcast that loops back must not clear it.
 			if (MP.Role == SessionRole.Host) return;
 
+			var index = HaulingPointIndex.Current;
 			StorageContents.Replace(point, packet.Items);
-			ConfirmStorage(packet.Cell, NameOf(point));
-		}
-
-		/// <summary>Markers whose contents are known to match the host.</summary>
-		private static readonly HashSet<(int Cell, string Key)> ConfirmedStorage =
-			new HashSet<(int Cell, string Key)>();
-
-		internal static void ConfirmStorage(int cell, string key) => ConfirmedStorage.Add((cell, key));
-
-		internal static bool IsStorageConfirmed(int cell, string key) => ConfirmedStorage.Contains((cell, key));
-
-		internal static void ClearConfirmedStorage() => ConfirmedStorage.Clear();
-
-		/// <summary>Drop confirmations for markers that no longer exist on this peer.</summary>
-		internal static void PruneConfirmedStorage(HashSet<(int Cell, string Key)> present)
-		{
-			var stale = new List<(int Cell, string Key)>();
-			foreach (var known in ConfirmedStorage)
-				if (!present.Contains(known)) stale.Add(known);
-			foreach (var key in stale) ConfirmedStorage.Remove(key);
+			if (index.IsLive(point)) index.ConfirmedStorage.Add((packet.Cell, NameOf(point)));
 		}
 
 		/// <summary>A spawn or rename can reuse a key before the next poll or cooldown expiry.</summary>
 		internal static void ResetAddress(HaulingPoint point)
 		{
 			var address = (Grid.PosToCell(point), NameOf(point));
-			LastRequestAt.Remove(address);
-			ConfirmedStorage.Remove(address);
+			var index = HaulingPointIndex.Current;
+			if (index != null)
+			{
+				index.AddressVersion++;
+				index.LastRequestAt.Remove(address);
+				index.ConfirmedStorage.Remove(address);
+			}
 			point.Filters.ForgetConfirmation();
 		}
 
@@ -301,9 +276,11 @@ namespace MoveThisHere.Multiplayer
 			int cell = Grid.PosToCell(point);
 			string key = NameOf(point);
 			float now = Time.unscaledTime;
-			PruneExpiredRequests(now);
-			if (LastRequestAt.ContainsKey((cell, key))) return;
-			LastRequestAt[(cell, key)] = now;
+			var requests = HaulingPointIndex.Current?.LastRequestAt;
+			if (requests == null) return;
+			PruneExpiredRequests(requests, now);
+			if (requests.ContainsKey((cell, key))) return;
+			requests[(cell, key)] = now;
 
 			var packet = new HaulingPointDespawnPacket
 			{
@@ -318,16 +295,16 @@ namespace MoveThisHere.Multiplayer
 		}
 
 		/// <summary>Forgets requests older than the cooldown so a retry is allowed and the table stays small.</summary>
-		private static void PruneExpiredRequests(float now)
+		private static void PruneExpiredRequests(Dictionary<(int Cell, string Key), float> requests, float now)
 		{
-			if (LastRequestAt.Count == 0) return;
+			if (requests.Count == 0) return;
 			var expired = new List<(int Cell, string Key)>();
-			foreach (var entry in LastRequestAt)
+			foreach (var entry in requests)
 			{
 				// A clock that went backwards (new session, tests) must not lock a marker out.
 				if (now < entry.Value || now - entry.Value >= RequestCooldown) expired.Add(entry.Key);
 			}
-			foreach (var id in expired) LastRequestAt.Remove(id);
+			foreach (var id in expired) requests.Remove(id);
 		}
 
 		/// <summary>Host side: tell every client the building is gone.</summary>

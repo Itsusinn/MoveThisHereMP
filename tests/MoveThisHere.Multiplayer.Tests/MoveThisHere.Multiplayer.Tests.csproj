@@ -12,6 +12,7 @@
     <Compile Include="../../MoveThisHere/Multiplayer/UpstreamPacketSender.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/UpstreamDeconstructPatch.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointNames.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointIndex.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointNet.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointPackets.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointRenamePatch.cs" LinkBase="Production" />

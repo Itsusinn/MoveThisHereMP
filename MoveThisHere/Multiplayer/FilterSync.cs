@@ -10,21 +10,21 @@ namespace MoveThisHere.Multiplayer
 	internal struct FilterSync
 	{
 		// A new token invalidates all confirmations without retaining old Unity objects.
-		private static object clientSession;
 		private object confirmedSession;
 		internal TreeFilterable Tree;
 		private HashSet<Tag> beforeEdit;
 
-		internal static void EndClientSession() => clientSession = null;
 		internal void ForgetConfirmation() => confirmedSession = null;
 
 		// Share the contents ticker, but retry independently if one answer arrives early.
-		internal void Poll(HaulingPoint point)
+		internal void Poll(HaulingPoint point, bool resolved = false)
 		{
 			if (Tree == null || point.Removing) return;
-			clientSession ??= new object();
-			if (confirmedSession != clientSession && MP.Role == SessionRole.Client)
-				Send(point, SessionRole.Client, query: true);
+			var index = HaulingPointIndex.Current;
+			if (index == null) return;
+			index.FilterSession ??= new object();
+			if (confirmedSession != index.FilterSession && MP.Role == SessionRole.Client)
+				Send(point, SessionRole.Client, query: true, resolved: resolved);
 		}
 
 		// A category click can update hundreds of leaves synchronously.
@@ -77,6 +77,7 @@ namespace MoveThisHere.Multiplayer
 
 			if (packet.Tags != null)
 			{
+				var index = HaulingPointIndex.Current;
 				var tags = new HashSet<Tag>();
 				foreach (string name in packet.Tags)
 				{
@@ -97,7 +98,8 @@ namespace MoveThisHere.Multiplayer
 					}
 					finally { MP.Applying = wasApplying; }
 				}
-				if (role == SessionRole.Client) point.Filters.confirmedSession = clientSession ??= new object();
+				if (role == SessionRole.Client)
+					point.Filters.confirmedSession = index.FilterSession ??= new object();
 			}
 
 			if (role == SessionRole.Host)

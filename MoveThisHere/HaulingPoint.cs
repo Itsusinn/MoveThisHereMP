@@ -126,6 +126,7 @@ namespace MoveThisHere
         protected override void OnSpawn()
         {
             base.OnSpawn();
+            HaulingPointIndex.Current?.Register(this);
 
             if (userMaxCapacity >= totalMaxCapacity)
             {
@@ -147,7 +148,13 @@ namespace MoveThisHere
         private bool loadedFromSave;
 
         [System.Runtime.Serialization.OnDeserialized]
-        private void OnDeserialized() => loadedFromSave = true;
+        private void OnDeserialized()
+        {
+            loadedFromSave = true;
+            // SaveLoadRoot.Load places and activates every saved object before
+            // Start calls Spawn. Reserve siblings' names regardless of spawn order.
+            HaulingPointIndex.Current?.Register(this);
+        }
 
         // DeleteObject defers destruction until the end of the frame.
         internal bool Removing { get; set; }
@@ -175,6 +182,7 @@ namespace MoveThisHere
 
         protected override void OnCleanUp()
         {
+            HaulingPointIndex.Current?.Unregister(this);
             filteredStorage.CleanUp();
         }
 

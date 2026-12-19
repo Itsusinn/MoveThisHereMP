@@ -33,6 +33,11 @@ Run("Filter hooks target both exact senders and restore nested calls", ScopedFil
 Run("Stacked filters converge on host, author and other client without echoes", StackedFilters);
 Run("Filter sync rejects stale, ambiguous and wrong-direction edits", FilterAddresses);
 Run("Filter join and reconnect request the saved set independently of contents", FilterReconnect);
+Run("Saved siblings reserve names before spawn and remain addressable after hosting", IndexLoadOrder);
+Run("Cleanup, Unity nulls and reload cannot hide a replacement or revive old addresses", IndexLifecycle);
+Run("Each simulated peer owns its marker index, confirmations and poll clock", IndexPeers);
+Run("Catch-up survives removal, addition and new ambiguity inside a send", IndexMutation);
+Run("Lookup and numbering stay on one cell and catch-up is linear even for a stack", IndexScale);
 Run("A lone marker rejects stale names including storage snapshots", StaleSingleName);
 Run("Stale marker name never updates or removes another marker", StaleName);
 Run("Stacked markers require a unique exact name for updates and removal", MatchStackedMarkers);
@@ -445,12 +450,12 @@ static void ReusedAddress()
     var fresh = new HaulingPoint(8, "");
     MP.UsePeer(2, old, fresh);
     PacketSenderAPI.Pending.Clear();
-    HaulingPointNet.ConfirmStorage(8, key);
+    HaulingPointIndex.Current.ConfirmedStorage.Add((8, key));
     HaulingPointNet.RequestDespawn(old);
     old.Removing = true; // Unity still returns this object until the frame ends.
     HaulingPointNames.AssignOnSpawn(fresh, "搬运点", false);
     Equal(key, HaulingPointNet.NameOf(fresh), "Same name as on a peer that already destroyed the old marker");
-    Equal(false, HaulingPointNet.IsStorageConfirmed(8, key), "New marker must request contents");
+    Equal(false, HaulingPointIndex.Current.ConfirmedStorage.Contains((8, key)), "New marker must request contents");
     HaulingPointNet.RequestDespawn(fresh);
     Equal(2, PacketSenderAPI.Pending.Count, "New marker has no inherited cooldown");
     HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 8, Key = key, Capacity = 777, Sender = 1, Fields = SettingsFields.All });
@@ -780,7 +785,7 @@ static void FilterReconnect()
     void Poll()
     {
         MP.UsePeer(2, client);
-        HaulingPointNet.ConfirmStorage(5, HaulingPointNet.NameOf(client));
+        HaulingPointIndex.Current.ConfirmedStorage.Add((5, HaulingPointNet.NameOf(client)));
         UnityEngine.Time.unscaledTime += 3;
         StorageSync.Tick();
     }
@@ -803,8 +808,10 @@ static void FilterReconnect()
     Poll();
     PacketSenderAPI.Pending.Clear(); // lost first answer
     CatchUp("SandStone");
+    MP.InSession = false;
+    try { StorageSync.Tick(); }
+    finally { MP.InSession = true; }
     MP.UsePeer(1, host);
-    StorageSync.Tick();
     host.Tree.UpdateFilters([new Tag("Ice")]);
     host.Filters.Flush(host);
     PacketSenderAPI.Pending.Clear();
@@ -814,7 +821,177 @@ static void FilterReconnect()
     Equal(true, PacketSenderAPI.Pending.Dequeue().Packet is HaulingPointFilterPacket { Key: "New", Tags: null },
         "A rename asks again at the new address");
     Equal(0, PacketSenderAPI.Pending.Count, "No stale address query");
-    HaulingPointNet.ClearConfirmedStorage();
+    HaulingPointIndex.Current.ConfirmedStorage.Clear();
+}
+
+static void IndexLoadOrder()
+{
+    foreach (bool solo in new[] { true, false })
+    {
+        MP.InSession = !solo;
+        try
+        {
+            MP.UsePeer(1);
+            Game.Instance = new Game();
+            var index = HaulingPointIndex.Current;
+            var first = new HaulingPoint(5, "") { isSpawned = false };
+            var later = new HaulingPoint(5, "") { isSpawned = false };
+            string reserved = solo ? "搬运点 #7" : "HaulingPoint #1";
+            // SaveLoadRoot deserializes components before Start. UserNameable
+            // may itself deserialize after HaulingPoint on the same object.
+            index.Register(first);
+            index.Register(later);
+            later.GetComponent<UserNameable>().savedName = reserved;
+            first.isSpawned = true;
+            index.Register(first);
+            HaulingPointNames.AssignOnSpawn(first, "搬运点", true);
+            Equal(solo ? "搬运点 #8" : "HaulingPoint #2", HaulingPointNet.NameOf(first), "Reserved before spawn");
+            later.isSpawned = true;
+            index.Register(later);
+            HaulingPointNames.AssignOnSpawn(later, "搬运点", true);
+            Equal(2, index.Snapshot().Count, "Registration is idempotent");
+            MP.InSession = true;
+            Equal(later, HaulingPointNet.Find(5, reserved), "Visible after hosting");
+            later.GetComponent<UserNameable>().SetName("Edited");
+            Equal(null, HaulingPointNet.Find(5, reserved), "Old name released");
+            Equal(later, HaulingPointNet.Find(5, "Edited"), "Live name");
+        }
+        finally { MP.InSession = true; PacketSenderAPI.Pending.Clear(); }
+    }
+}
+
+static void IndexLifecycle()
+{
+    var old = new HaulingPoint(2, "A");
+    var sibling = new HaulingPoint(2, "B");
+    MP.UsePeer(2, old, sibling);
+    var index = HaulingPointIndex.Current;
+    old.Removing = true;
+    var replacement = new HaulingPoint(2, "A");
+    index.Register(replacement);
+    Equal(replacement, HaulingPointNet.Find(2, "A"), "Removing point skipped before cleanup");
+    index.Unregister(old);
+    Equal(replacement, HaulingPointNet.Find(2, "A"), "Deferred cleanup");
+    sibling.gameObject.activeInHierarchy = false;
+    Equal(null, HaulingPointNet.Find(2, "B"), "Inactive");
+    sibling.gameObject.activeInHierarchy = true;
+    Equal(sibling, HaulingPointNet.Find(2, "B"), "Reactivated");
+    sibling.Destroyed = true;
+    Equal(null, HaulingPointNet.Find(2, "B"), "Unity null");
+    Equal(1, index.Snapshot().Count, "Destroyed entry pruned");
+    index.ConfirmedStorage.Add((2, "A"));
+    index.LastRequestAt.Add((2, "A"), UnityEngine.Time.unscaledTime);
+
+    // A scene transition can bypass every remaining OnCleanUp.
+    Game.Instance = null;
+    Equal(null, HaulingPointNet.Find(2, "A"), "Outside a game");
+    Game.Instance = new Game();
+    var loaded = new HaulingPoint(2, "A");
+    var next = HaulingPointIndex.Current;
+    Equal(null, HaulingPointNet.Find(2, "A"), "No stale marker");
+    next.Register(loaded);
+    next.Unregister(replacement);
+    Equal(loaded, HaulingPointNet.Find(2, "A"), "Late cleanup from previous game");
+    Equal((0, 0), (next.ConfirmedStorage.Count, next.LastRequestAt.Count), "No stale address state");
+    next.Unregister(loaded);
+    Equal(null, HaulingPointNet.Find(2, "A"), "External cleanup without Removing");
+}
+
+static void IndexPeers()
+{
+    PacketSenderAPI.Pending.Clear();
+    var peers = Enumerable.Range(1, 3).Select(_ => new HaulingPoint(6, "Same")).ToArray();
+    void Use(int id)
+    {
+        MP.UsePeer((ulong)id, peers[id - 1]);
+        Equal(peers[id - 1], HaulingPointNet.Find(6, "Same"), "Peer-local address");
+    }
+    foreach (int id in new[] { 1, 2, 3 })
+    {
+        Use(id);
+        peers[id - 1].Tree.Spawn();
+    }
+    foreach (int id in new[] { 2, 3 })
+    {
+        Use(id);
+        StorageSync.Tick();
+        Equal(2, PacketSenderAPI.Pending.Count, "Both queries on the same frame");
+        PacketSenderAPI.Pending.Clear();
+        new HaulingPointStoragePacket { Cell = 6, Key = "Same" }.OnDispatched();
+        new HaulingPointFilterPacket { Cell = 6, Key = "Same", Tags = ["Ice"] }.OnDispatched();
+    }
+    Use(2);
+    MP.InSession = false;
+    try { StorageSync.Tick(); }
+    finally { MP.InSession = true; }
+    UnityEngine.Time.unscaledTime += 3;
+    Use(1);
+    StorageSync.Tick();
+    Use(3);
+    StorageSync.Tick();
+    Equal(0, PacketSenderAPI.Pending.Count, "Other client stays confirmed");
+    Use(2);
+    StorageSync.Tick();
+    Equal(2, PacketSenderAPI.Pending.Count, "Reconnected client requests both snapshots");
+    PacketSenderAPI.Pending.Clear();
+}
+
+static void IndexMutation()
+{
+    var points = new[] { new HaulingPoint(2, "A"), new HaulingPoint(2, "B"), new HaulingPoint(2, "C") };
+    MP.UsePeer(2, points);
+    foreach (var point in points) point.Tree.Spawn();
+    var index = HaulingPointIndex.Current;
+    PacketSenderAPI.Pending.Clear();
+    PacketSenderAPI.OnSend = () =>
+    {
+        PacketSenderAPI.OnSend = null;
+        string key = ((HaulingPointFilterPacket)PacketSenderAPI.Pending.Peek().Packet).Key;
+        var current = HaulingPointNet.Find(2, key);
+        var rest = points.Where(p => p != current).ToArray();
+        index.Unregister(current);
+        index.Unregister(rest[0]);
+        index.Register(new HaulingPoint(2, HaulingPointNet.NameOf(rest[1])));
+        index.Register(new HaulingPoint(3, "New"));
+    };
+    try { StorageSync.Tick(); }
+    finally { PacketSenderAPI.OnSend = null; }
+    Equal(2, PacketSenderAPI.Pending.Count, "Removed markers skipped and additions deferred");
+    Equal(true, PacketSenderAPI.Pending.Dequeue().Packet is HaulingPointFilterPacket, "First query");
+    Equal(true, PacketSenderAPI.Pending.Dequeue().Packet is HaulingPointStoragePacket { Cell: 2 },
+        "Ambiguous stack retains storage polling only");
+    UnityEngine.Time.unscaledTime += 3;
+    StorageSync.Tick();
+    Equal(3, PacketSenderAPI.Pending.Count, "Next poll includes additions");
+    Equal(true, PacketSenderAPI.Pending.All(p => p.Packet is HaulingPointStoragePacket), "No ambiguous filter query");
+    PacketSenderAPI.Pending.Clear();
+}
+
+static void IndexScale()
+{
+    var others = Enumerable.Range(10, 2048).Select(cell => new HaulingPoint(cell, "Other")).ToArray();
+    var stack = Enumerable.Range(1, 256).Select(i => new HaulingPoint(4, "HaulingPoint #" + i)).ToArray();
+    var fresh = new HaulingPoint(4, "");
+    HaulingPoint[] points = [.. others, .. stack, fresh];
+    MP.UsePeer(2, points);
+    foreach (var point in points) point.Reads = 0;
+    for (int i = 0; i < 64; i++)
+        Equal(stack[0], HaulingPointNet.Find(4, "HaulingPoint #1"), "Indexed lookup");
+    HaulingPointNames.AssignOnSpawn(fresh, "搬运点", false);
+    Equal("HaulingPoint #257", HaulingPointNet.NameOf(fresh), "Stack numbering");
+    Equal(0, others.Sum(p => p.Reads), "No unrelated cell, component or activity reads");
+
+    foreach (var point in points)
+    {
+        point.Tree.Spawn();
+        point.Reads = 0;
+    }
+    PacketSenderAPI.Pending.Clear();
+    StorageSync.Tick();
+    Equal(2 * points.Length, PacketSenderAPI.Pending.Count, "One filter and storage query per point");
+    int reads = points.Sum(p => p.Reads);
+    Equal(true, reads <= 16 * points.Length, $"Bounded marker reads ({reads} for {points.Length} markers)");
+    PacketSenderAPI.Pending.Clear();
 }
 
 static void StorageFollowsHost()

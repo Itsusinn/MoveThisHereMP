@@ -17,14 +17,14 @@ namespace UnityEngine
 
     public static class Object
     {
-        public static HaulingPoint[] Points = [];
         public static void DontDestroyOnLoad(GameObject go) { }
-        public static T[] FindObjectsOfType<T>() => Points.Cast<T>().ToArray();
+        public static T[] FindObjectsOfType<T>() => throw new InvalidOperationException("Unexpected scene scan");
     }
 
     public sealed class GameObject(string material, float temperature, HaulingPoint marker)
     {
         public GameObject(string name) : this(name, 0, null) { }
+        public bool activeInHierarchy = true;
         public void AddComponent<T>() { }
         public string Material = material;
         public float Temperature = temperature;
@@ -87,7 +87,7 @@ public sealed class BuildingComplete : UnityEngine.Component
 
 public sealed class Game
 {
-    public static readonly Game Instance = new();
+    public static Game Instance = new();
     public static bool IsQuitting() => false;
 }
 
@@ -140,10 +140,14 @@ public static class Grid
 {
     public enum SceneLayer { Ore }
 
-    public static readonly bool[] Solid = new bool[16];
+    public static readonly bool[] Solid = new bool[4096];
     public static readonly GameObject[,] Objects = new GameObject[Solid.Length, (int)ObjectLayer.NumLayers];
     public static bool IsValidCell(int cell) => cell >= 0 && cell < Solid.Length;
-    public static int PosToCell(HaulingPoint point) => point.Cell;
+    public static int PosToCell(HaulingPoint point)
+    {
+        point.Reads++;
+        return point.Cell;
+    }
     public static int PosToCell(TreeFilterable tree) => tree.Cell;
     public static int PosToCell(GameObject go) => go.GetComponent<HaulingPoint>().Cell;
     public static int PosToCell(Vector3 position) => position.Cell;
@@ -309,6 +313,24 @@ namespace MoveThisHere
 
     public sealed class HaulingPoint(int cell, string name, float capacity = 100f)
     {
+        public int Reads;
+        public bool Destroyed;
+        private readonly GameObject go = new("HaulingPoint");
+        public GameObject gameObject
+        {
+            get
+            {
+                Reads++;
+                if (Destroyed) throw new InvalidOperationException("Destroyed Unity object");
+                return go;
+            }
+        }
+        public static bool operator ==(HaulingPoint a, HaulingPoint b) =>
+            ReferenceEquals(a, b) || (a is null && b.Destroyed) || (b is null && a.Destroyed);
+        public static bool operator !=(HaulingPoint a, HaulingPoint b) => !(a == b);
+        public override bool Equals(object obj) => ReferenceEquals(this, obj);
+        public override int GetHashCode() => base.GetHashCode();
+
         private UserNameable userNameable;
         private TreeFilterable tree;
         public TreeFilterable Tree => tree ??= new TreeFilterable(this, Cell) { NetId = Cell };
@@ -329,6 +351,8 @@ namespace MoveThisHere
 
         public T GetComponent<T>() where T : class
         {
+            Reads++;
+            if (Destroyed) throw new InvalidOperationException("Destroyed Unity object");
             userNameable ??= new UserNameable(name) { Point = this, NetId = Cell };
             return (userNameable as T) ?? (Removal as T) ?? (StorageData as T) ?? (Selectable as T) ?? (Tree as T);
         }
@@ -362,10 +386,19 @@ namespace MoveThisHere.Multiplayer
         public static bool IsHost => LocalId == 1;
         public static SessionRole Role => !InSession ? SessionRole.Solo : IsHost ? SessionRole.Host : SessionRole.Client;
 
+        private static readonly Dictionary<ulong, (Game Game, HaulingPoint[] Points)> peers = new();
+
         public static void UsePeer(ulong id, params HaulingPoint[] points)
         {
             LocalId = id;
-            UnityEngine.Object.Points = points;
+            if (peers.TryGetValue(id, out var peer) && peer.Points.SequenceEqual(points))
+            {
+                Game.Instance = peer.Game;
+                return;
+            }
+            Game.Instance = new Game();
+            peers[id] = (Game.Instance, points);
+            foreach (var point in points) HaulingPointIndex.Current.Register(point);
         }
     }
 }
@@ -456,7 +489,12 @@ namespace ONI_Together_API.Networking
     {
         public static readonly Queue<(ulong Recipient, IPacket Packet)> Pending = new();
 
-        public static void SendToHost(IPacket packet, PacketSendMode mode) => Pending.Enqueue((1, packet));
+        public static Action OnSend;
+        public static void SendToHost(IPacket packet, PacketSendMode mode)
+        {
+            Pending.Enqueue((1, packet));
+            OnSend?.Invoke();
+        }
 
         public static void SendToAllClients(IPacket packet, PacketSendMode mode)
             => SendToAllExcluding(packet, [], mode);

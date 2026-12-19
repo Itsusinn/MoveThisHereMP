@@ -17,9 +17,9 @@ namespace MoveThisHere.Multiplayer
 			{
 				int cell = Grid.PosToCell(point);
 				var names = new HashSet<string>(StringComparer.Ordinal);
-				foreach (var other in UnityEngine.Object.FindObjectsOfType<HaulingPoint>())
+				foreach (var other in HaulingPointIndex.At(cell))
 				{
-					if (other == null || other == point || other.Removing || Grid.PosToCell(other) != cell) continue;
+					if (other == point) continue;
 					names.Add(HaulingPointNet.NameOf(other));
 				}
 
