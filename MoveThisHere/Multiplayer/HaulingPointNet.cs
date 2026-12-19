@@ -33,13 +33,14 @@ namespace MoveThisHere.Multiplayer
 			private HaulingPointStatePacket pending;
 			private float changedAt;
 
-			public void Capture(HaulingPoint point)
+			public void Capture(HaulingPoint point, SettingsFields fields)
 			{
 				if (!MP.InSession || MP.Applying) return;
 
-				// Capture at edit time because a host update can arrive before Flush.
+				// A broadcast between two edits can overwrite the first value on
+				// screen. Only another edit to that field may replace it here.
 				pending ??= new HaulingPointStatePacket();
-				point.WriteNetworkState(pending);
+				ReadFields(point, pending, fields);
 				changedAt = Time.unscaledTime;
 			}
 
@@ -90,17 +91,27 @@ namespace MoveThisHere.Multiplayer
 			return match;
 		}
 
+		private static void ReadFields(HaulingPoint point, HaulingPointStatePacket packet, SettingsFields fields)
+		{
+			if ((fields & SettingsFields.Capacity) != 0) packet.Capacity = point.GetSliderValue(0);
+			if ((fields & SettingsFields.SelfDestruct) != 0) packet.SelfDestruct = point.WillSelfDestruct;
+			if ((fields & SettingsFields.Spill) != 0) packet.Spill = point.willSpill;
+			if ((fields & SettingsFields.AllowBottle) != 0) packet.AllowBottle = point.allowManualPumpingStationFetching;
+			packet.Fields |= fields;
+		}
+
 		private static void SendState(HaulingPoint point, HaulingPointStatePacket packet)
 		{
 			if (point == null || point.Removing) return;
 
 			packet.Cell = Grid.PosToCell(point);
 			packet.Key = NameOf(point);
+			if (Find(packet.Cell, packet.Key) != point) return;
 			packet.Sender = MP.LocalId;
 
 			try
 			{
-				if (MP.Role == SessionRole.Host) ApplyState(point, packet);
+				if (MP.Role == SessionRole.Host) ApplyState(point, packet, SessionRole.Host);
 				else PacketSenderAPI.SendToHost(packet, PacketSendMode.Reliable);
 			}
 			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] SendState failed: " + e); }
@@ -108,40 +119,40 @@ namespace MoveThisHere.Multiplayer
 
 		public static void ApplyState(HaulingPointStatePacket packet)
 		{
-			if (!MP.InSession) return;
+			var role = MP.Role;
+			if (role == SessionRole.Solo || packet.Fields == SettingsFields.None ||
+				(packet.Fields & ~SettingsFields.All) != 0) return;
+			if (role == SessionRole.Client && packet.Fields != SettingsFields.All) return;
 
-			var point = Find(packet.Cell, packet.Key, out _, out _);
+			var point = Find(packet.Cell, packet.Key);
 			if (point == null) return;
-			ApplyState(point, packet);
+			ApplyState(point, packet, role);
 		}
 
-		private static void ApplyState(HaulingPoint point, HaulingPointStatePacket packet)
+		private static void ApplyState(HaulingPoint point, HaulingPointStatePacket packet, SessionRole role)
 		{
+			// Fill in untouched fields from the host at commit time, including
+			// when a debounced host edit follows a client proposal.
+			if (role == SessionRole.Host) ReadFields(point, packet, SettingsFields.All & ~packet.Fields);
+
 			bool wasApplying = MP.Applying;
 			MP.Applying = true;
-			try { point.ApplyNetworkState(packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle); }
+			try
+			{
+				// Even the author's panel can be showing an intervening broadcast.
+				// Reselecting it can call the slider setter, so keep Applying set.
+				if (point.ApplyNetworkState(packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle))
+					RefreshSideScreenIfOpen(point);
+			}
 			finally { MP.Applying = wasApplying; }
 
-			RefreshSideScreenIfOpen(point, packet.Sender);
-
-			if (MP.Role == SessionRole.Host)
+			if (role == SessionRole.Host)
 			{
-				// The origin may already have applied another host update.
+				// Always confirm the effective values, including clamped capacity
+				// and no-op proposals, to the author and every other client.
+				ReadFields(point, packet, SettingsFields.All);
 				PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable);
 			}
-		}
-
-		/// <summary>
-		/// ONI Together used to repaint an open side screen when its generic slider
-		/// packet arrived. That packet is suppressed for hauling points, so do it here:
-		/// re-select the marker when its panel is open so a setting from another peer
-		/// shows up in the slider and number field without reopening the panel. The
-		/// author of an edit already displays the value it just set.
-		/// </summary>
-		private static void RefreshSideScreenIfOpen(HaulingPoint point, ulong sender)
-		{
-			if (sender == MP.LocalId) return;
-			RefreshSideScreenIfOpen(point);
 		}
 
 		internal static void RefreshSideScreenIfOpen(HaulingPoint point)

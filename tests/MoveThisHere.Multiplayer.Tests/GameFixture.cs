@@ -290,11 +290,13 @@ public sealed class SelectTool
     public static SelectTool Instance;
     public KSelectable selected;
     public int Selections;
+    public Action OnReselect;
 
     public void Select(KSelectable selectable, bool param)
     {
         selected = selectable;
         Selections++;
+        if (selectable != null) OnReselect?.Invoke();
     }
 }
 
@@ -315,19 +317,31 @@ namespace MoveThisHere
         public bool Removing;
         public readonly DeconstructableHaulingPoint Removal = new();
         public readonly Storage StorageData = new();
+        public readonly KSelectable Selectable = new();
         public int Cell = cell;
         public float Capacity = capacity;
+        public bool WillSelfDestruct;
+        public bool willSpill;
+        public bool allowManualPumpingStationFetching;
+        public float GetSliderValue(int index) => Capacity;
+        public (float, bool, bool, bool) Settings =>
+            (Capacity, WillSelfDestruct, willSpill, allowManualPumpingStationFetching);
 
         public T GetComponent<T>() where T : class
         {
             userNameable ??= new UserNameable(name) { Point = this, NetId = Cell };
-            return (userNameable as T) ?? (Removal as T) ?? (StorageData as T) ?? (Tree as T);
+            return (userNameable as T) ?? (Removal as T) ?? (StorageData as T) ?? (Selectable as T) ?? (Tree as T);
         }
 
-        internal void WriteNetworkState(HaulingPointStatePacket packet) => packet.Capacity = Capacity;
-
-        internal void ApplyNetworkState(float value, bool selfDestruct, bool spill, bool allowBottle)
-            => Capacity = value;
+        internal bool ApplyNetworkState(float value, bool selfDestruct, bool spill, bool allowBottle)
+        {
+            if (!MP.Applying) throw new InvalidOperationException("Network write outside MP.Applying");
+            value = float.IsNaN(value) ? Capacity : Math.Clamp(value, 0f, 20000f);
+            var next = (value, selfDestruct, spill, allowBottle);
+            if (Settings == next) return false;
+            (Capacity, WillSelfDestruct, willSpill, allowManualPumpingStationFetching) = next;
+            return true;
+        }
     }
 
     public sealed class DeconstructableHaulingPoint

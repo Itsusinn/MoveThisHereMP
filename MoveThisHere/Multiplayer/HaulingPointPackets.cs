@@ -72,6 +72,17 @@ namespace MoveThisHere.Multiplayer
 		}
 	}
 
+	[Flags]
+	public enum SettingsFields : byte
+	{
+		None = 0,
+		Capacity = 1,
+		SelfDestruct = 2,
+		Spill = 4,
+		AllowBottle = 8,
+		All = Capacity | SelfDestruct | Spill | AllowBottle
+	}
+
 	/// <summary>
 	/// Building settings for one HaulingPoint (capacity slider + the three user
 	/// menu toggles). ONI Together's generic side-screen sync sees the slider as an
@@ -90,6 +101,8 @@ namespace MoveThisHere.Multiplayer
 		public bool AllowBottle;
 		/// <summary>Who authored the original edit.</summary>
 		public ulong Sender;
+		/// <summary>Edited fields in a proposal, All in a host confirmation.</summary>
+		public SettingsFields Fields;
 
 		public void Serialize(BinaryWriter writer)
 		{
@@ -100,6 +113,7 @@ namespace MoveThisHere.Multiplayer
 			writer.Write(Spill);
 			writer.Write(AllowBottle);
 			writer.Write(Sender);
+			writer.Write((byte)Fields);
 		}
 
 		public void Deserialize(BinaryReader reader)
@@ -111,6 +125,7 @@ namespace MoveThisHere.Multiplayer
 			Spill = reader.ReadBoolean();
 			AllowBottle = reader.ReadBoolean();
 			Sender = reader.ReadUInt64();
+			Fields = (SettingsFields)reader.ReadByte();
 		}
 
 		public void OnDispatched()

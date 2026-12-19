@@ -46,6 +46,12 @@ Run("Removal adopts the host's dropped items before deleting the marker", Despaw
 Run("Concurrent host and client settings converge on every peer", ConcurrentSettings);
 Run("Debounced client edit survives an intervening broadcast", ClientEditDuringDebounce);
 Run("Debounced host edit is committed locally as well as broadcast", HostEditDuringDebounce);
+Run("Different settings merge in either order across three peers", IndependentSettings);
+Run("Editing a second field after a broadcast preserves pending values", InterleavedSettings);
+Run("The last edit to a field wins even when it returns to its initial value", RepeatedToggle);
+Run("Copy settings replaces all four fields, then accepts individual edits", CopySettings);
+Run("The host confirms effective settings even for a no-op", EffectiveSettings);
+Run("Settings require a unique address and a valid mask", InvalidSettings);
 Run("Generic slider sync is suppressed for hauling points only", GenericSliderSuppressed);
 Run("Harness command lines keep a quoted name in one argument", HarnessQuotedArguments);
 Run("Harness command lines skip comments and blanks silently", HarnessSkipLines);
@@ -447,7 +453,7 @@ static void ReusedAddress()
     Equal(false, HaulingPointNet.IsStorageConfirmed(8, key), "New marker must request contents");
     HaulingPointNet.RequestDespawn(fresh);
     Equal(2, PacketSenderAPI.Pending.Count, "New marker has no inherited cooldown");
-    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 8, Key = key, Capacity = 777, Sender = 1 });
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 8, Key = key, Capacity = 777, Sender = 1, Fields = SettingsFields.All });
     Equal((100f, 777f), (old.Capacity, fresh.Capacity), "Only the live point is addressable");
     PacketSenderAPI.Pending.Clear();
     MP.UsePeer(1, old, fresh);
@@ -498,7 +504,7 @@ static void StaleSingleName()
     MP.UsePeer(2, point);
     HaulingPointNet.ApplyStorage(new HaulingPointStoragePacket { Cell = 6, Key = stale });
     HaulingPointNet.ApplyRename(new HaulingPointRenamePacket { Cell = 6, Key = stale, Name = "Changed" });
-    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 6, Key = stale, Capacity = 777 });
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 6, Key = stale, Capacity = 777, Fields = SettingsFields.All });
     HaulingPointNet.ApplyDespawn(new HaulingPointDespawnPacket { Cell = 6, Key = stale });
     Equal(("搬运点 #1", 100f, 1, 0), (HaulingPointNet.NameOf(point), point.Capacity,
         point.StorageData.items.Count, point.Removal.Deletions), "No translation or single-marker fallback");
@@ -517,7 +523,7 @@ static void StaleName()
     MP.UsePeer(1, other, renamed);
     PacketSenderAPI.Pending.Clear();
 
-    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 3, Key = "Old name", Capacity = 200, Sender = 2 });
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 3, Key = "Old name", Capacity = 200, Sender = 2, Fields = SettingsFields.Capacity });
     HaulingPointNet.ApplyDespawn(new HaulingPointDespawnPacket { Cell = 3, Key = "Old name", Request = true, Sender = 2 });
 
     Equal((100f, 0), (other.Capacity, other.Removal.Deletions), "Unrelated marker capacity and deletions");
@@ -534,8 +540,8 @@ static void MatchStackedMarkers()
     var differentCell = new HaulingPoint(7, "Unique name");
     MP.UsePeer(2, first, second, target, unnamed, differentCell);
 
-    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 3, Key = "Unique name", Capacity = 200, Sender = 1 });
-    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 3, Key = null, Capacity = 0, Sender = 1 });
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 3, Key = "Unique name", Capacity = 200, Sender = 1, Fields = SettingsFields.All });
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 3, Key = null, Capacity = 0, Sender = 1, Fields = SettingsFields.All });
     HaulingPointNet.ApplyDespawn(new HaulingPointDespawnPacket { Cell = 3, Key = "Same name", Sender = 1 });
     HaulingPointNet.ApplyDespawn(new HaulingPointDespawnPacket { Cell = 3, Key = "Unique name", Sender = 1 });
 
@@ -1040,6 +1046,141 @@ static void HostEditDuringDebounce()
     Equal((200f, 200f, 200f), peers.Capacities, "Final peer settings");
 }
 
+static void ExpectSettings(SettingsPeers peers, float capacity, bool drop, bool spill, bool bottle)
+{
+    for (int peer = 1; peer <= 3; peer++)
+        Equal((capacity, drop, spill, bottle), peers[peer].Settings, $"Settings on peer {peer}");
+}
+
+static void IndependentSettings()
+{
+    foreach (var order in new[] { new[] { 1, 2, 3 }, new[] { 3, 2, 1 } })
+    {
+        var peers = new SettingsPeers();
+        peers.Edit(1, 350, at: 10f);
+        peers.Toggle(2, SettingsFields.AllowBottle, at: 10f);
+        peers.Toggle(2, SettingsFields.Spill, at: 10.05f);
+        peers.Toggle(3, SettingsFields.SelfDestruct, at: 10f);
+        foreach (int peer in order)
+        {
+            peers.Flush(peer, at: 10.3f);
+            peers.Deliver();
+        }
+        ExpectSettings(peers, 350, drop: true, spill: true, bottle: true);
+    }
+}
+
+static void InterleavedSettings()
+{
+    foreach (int author in new[] { 1, 2 })
+    {
+        var peers = new SettingsPeers();
+        int other = 3 - author;
+        peers.Edit(other, 200, at: 10f);
+        peers.Toggle(other, SettingsFields.AllowBottle, at: 10f);
+        peers.Edit(author, 450, at: 10.1f);
+        var screen = new SelectTool { selected = peers[author].Selectable };
+        screen.OnReselect = () =>
+        {
+            Equal(true, MP.Applying, "Side screen refresh is guarded");
+            peers.Edit(author, peers[author].Capacity, UnityEngine.Time.unscaledTime);
+        };
+        SelectTool.Instance = screen;
+        try
+        {
+            peers.Flush(other, at: 10.21f);
+            peers.Deliver();
+            ExpectSettings(peers, 200, drop: false, spill: false, bottle: true);
+            peers.Toggle(author, SettingsFields.Spill, at: 10.22f);
+            peers.Flush(author, at: 10.35f);
+            Equal(0, PacketSenderAPI.Pending.Count, "Second field restarts debounce");
+            peers.Flush(author, at: 10.43f);
+            if (author == 2)
+            {
+                var proposal = (HaulingPointStatePacket)PacketSenderAPI.Pending.Single().Packet;
+                Equal(SettingsFields.Capacity | SettingsFields.Spill, proposal.Fields, "Only edited fields");
+                Equal(450f, proposal.Capacity, "Captured capacity survived the second edit");
+            }
+            peers.Deliver();
+            ExpectSettings(peers, 450, drop: false, spill: true, bottle: true);
+            Equal(4, screen.Selections, "Author's open panel refreshed twice");
+            Equal(false, MP.Applying, "Applying restored");
+            peers.Flush(author, at: 11f);
+            Equal(0, PacketSenderAPI.Pending.Count, "Repainting did not queue an echo");
+        }
+        finally { SelectTool.Instance = null; }
+    }
+}
+
+static void RepeatedToggle()
+{
+    var peers = new SettingsPeers();
+    peers.Toggle(2, SettingsFields.SelfDestruct, at: 10f);
+    peers.Toggle(2, SettingsFields.SelfDestruct, at: 10.05f);
+    peers.Toggle(3, SettingsFields.SelfDestruct, at: 10.1f);
+    peers.Flush(3, at: 10.31f);
+    peers.Flush(2, at: 10.32f);
+    peers.Deliver();
+    ExpectSettings(peers, 100, drop: false, spill: false, bottle: false);
+}
+
+static void CopySettings()
+{
+    var peers = new SettingsPeers();
+    peers.Toggle(1, SettingsFields.AllowBottle, at: 10f);
+    peers.Toggle(1, SettingsFields.SelfDestruct, at: 10f);
+    peers.Edit(2, 250, at: 10f);
+    peers.Copy(2, new HaulingPoint(5, "Source", 500) { WillSelfDestruct = true, willSpill = true }, at: 10.1f);
+    peers.Flush(1, at: 10.21f);
+    peers.Deliver();
+    peers.Toggle(2, SettingsFields.SelfDestruct, at: 10.22f);
+    peers.Flush(2, at: 10.44f);
+    Equal(SettingsFields.All, ((HaulingPointStatePacket)PacketSenderAPI.Pending.Single().Packet).Fields, "Whole copy");
+    peers.Deliver();
+    ExpectSettings(peers, 500, drop: false, spill: true, bottle: false);
+}
+
+static void EffectiveSettings()
+{
+    var peers = new SettingsPeers();
+    peers[1].allowManualPumpingStationFetching = true;
+    foreach (float value in new[] { 25000f, float.NaN })
+    {
+        peers.Edit(2, value, at: 10f);
+        peers.Flush(2, at: 10.21f);
+        MP.UsePeer(1, peers[1]);
+        PacketSenderAPI.Pending.Dequeue().Packet.OnDispatched();
+        Equal(2, PacketSenderAPI.Pending.Count, "Confirmation for both clients");
+        foreach (var (_, packet) in PacketSenderAPI.Pending)
+            Equal(true, packet is HaulingPointStatePacket
+                { Fields: SettingsFields.All, Capacity: 20000f, AllowBottle: true, Sender: 2 }, "Effective snapshot");
+        peers.Deliver();
+        ExpectSettings(peers, 20000, drop: false, spill: false, bottle: true);
+    }
+}
+
+static void InvalidSettings()
+{
+    var point = new HaulingPoint(4, "Marker");
+    PacketSenderAPI.Pending.Clear();
+    MP.UsePeer(1, point);
+    var packet = new HaulingPointStatePacket { Cell = 4, Key = "Marker", Capacity = 700 };
+    HaulingPointNet.ApplyState(packet);
+    packet.Fields = (SettingsFields)0x81;
+    HaulingPointNet.ApplyState(packet);
+    packet.Fields = SettingsFields.Capacity;
+    MP.UsePeer(2, point);
+    HaulingPointNet.ApplyState(packet);
+    MP.UsePeer(1, point, new HaulingPoint(4, "Marker"));
+    HaulingPointNet.ApplyState(packet);
+    var pending = new HaulingPointNet.PendingState();
+    pending.Capture(point, SettingsFields.All);
+    UnityEngine.Time.unscaledTime += 1f;
+    pending.Flush(point);
+    Equal(100f, point.Capacity, "Invalid settings never applied");
+    Equal(0, PacketSenderAPI.Pending.Count, "No sends for invalid settings or an ambiguous address");
+}
+
 static void GenericSliderSuppressed()
 {
     var marker = new UnityEngine.GameObject("Vacuum", 293.15f, new HaulingPoint(4, "Marker"));
@@ -1101,25 +1242,45 @@ sealed class SettingsPeers
     private readonly HaulingPointNet.PendingState[] pending = new HaulingPointNet.PendingState[3];
 
     public SettingsPeers() => PacketSenderAPI.Pending.Clear();
+    public HaulingPoint this[int peer] => points[peer - 1];
 
     public (float, float, float) Capacities => (points[0].Capacity, points[1].Capacity, points[2].Capacity);
 
-    public void Edit(int peer, float capacity, float at)
+    private HaulingPoint Use(int peer, float at)
     {
-        var point = points[peer - 1];
-        MP.UsePeer((ulong)peer, point);
+        MP.UsePeer((ulong)peer, this[peer]);
         UnityEngine.Time.unscaledTime = at;
-        point.Capacity = capacity;
-        pending[peer - 1].Capture(point);
+        return this[peer];
     }
 
-    public void Flush(int peer, float at)
+    public void Edit(int peer, float capacity, float at)
     {
-        var point = points[peer - 1];
-        MP.UsePeer((ulong)peer, point);
-        UnityEngine.Time.unscaledTime = at;
-        pending[peer - 1].Flush(point);
+        var point = Use(peer, at);
+        point.Capacity = capacity;
+        pending[peer - 1].Capture(point, SettingsFields.Capacity);
     }
+
+    public void Toggle(int peer, SettingsFields field, float at)
+    {
+        var point = Use(peer, at);
+        switch (field)
+        {
+            case SettingsFields.SelfDestruct: point.WillSelfDestruct ^= true; break;
+            case SettingsFields.Spill: point.willSpill ^= true; break;
+            case SettingsFields.AllowBottle: point.allowManualPumpingStationFetching ^= true; break;
+            default: throw new ArgumentOutOfRangeException(nameof(field));
+        }
+        pending[peer - 1].Capture(point, field);
+    }
+
+    public void Copy(int peer, HaulingPoint source, float at)
+    {
+        var point = Use(peer, at);
+        (point.Capacity, point.WillSelfDestruct, point.willSpill, point.allowManualPumpingStationFetching) = source.Settings;
+        pending[peer - 1].Capture(point, SettingsFields.All);
+    }
+
+    public void Flush(int peer, float at) => pending[peer - 1].Flush(Use(peer, at));
 
     public void Deliver()
     {

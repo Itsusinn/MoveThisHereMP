@@ -12,19 +12,25 @@ Run("State packet with a Unicode name", () => CheckPacket(
     {
         Cell = 0x01020304, Key = "点#2", Capacity = 3.5f,
         SelfDestruct = true, Spill = false, AllowBottle = false, Sender = 0x1122334455667788,
+        Fields = SettingsFields.Capacity | SettingsFields.SelfDestruct,
     },
-    "04 03 02 01 05 E7 82 B9 23 32 00 00 60 40 01 00 00 88 77 66 55 44 33 22 11",
-    packet => (packet.Cell, packet.Key, packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender)));
+    "04 03 02 01 05 E7 82 B9 23 32 00 00 60 40 01 00 00 88 77 66 55 44 33 22 11 03",
+    packet => (packet.Cell, packet.Key, packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
+
+Run("State proposal with only the capacity edited", () => CheckPacket(
+    new HaulingPointStatePacket { Capacity = 100f, Fields = SettingsFields.Capacity },
+    "00 00 00 00 00 00 00 C8 42 00 00 00 00 00 00 00 00 00 00 00 01",
+    packet => (packet.Capacity, packet.Fields)));
 
 Run("State packet with an unnamed point and zero capacity", () => CheckPacket(
-    new HaulingPointStatePacket { Cell = 1, Key = null, Spill = true },
-    "01 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00",
-    packet => (packet.Cell, packet.Key ?? "", packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender)));
+    new HaulingPointStatePacket { Cell = 1, Key = null, Spill = true, Fields = SettingsFields.Spill },
+    "01 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 04",
+    packet => (packet.Cell, packet.Key ?? "", packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
 
 Run("State packet with bottle delivery enabled", () => CheckPacket(
-    new HaulingPointStatePacket { Capacity = 20000f, AllowBottle = true },
-    "00 00 00 00 00 00 40 9C 46 00 00 01 00 00 00 00 00 00 00 00",
-    packet => (packet.Cell, packet.Key, packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender)));
+    new HaulingPointStatePacket { Capacity = 20000f, AllowBottle = true, Fields = SettingsFields.All },
+    "00 00 00 00 00 00 40 9C 46 00 00 01 00 00 00 00 00 00 00 00 0F",
+    packet => (packet.Cell, packet.Key, packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
 
 Run("Despawn request", () => CheckPacket(
     new HaulingPointDespawnPacket { Cell = 2, Key = "#2", Sender = 0x1020304050607080, Request = true },

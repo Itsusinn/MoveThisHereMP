@@ -72,7 +72,7 @@ namespace MoveThisHere
                 storage.capacityKg = value;
                 userMaxCapacity = value; //set both local and Storage variable, local variable gets kept on save/load
                 filteredStorage.FilterChanged();
-                NotifyNetworkDirty();
+                pendingState.Capture(this, SettingsFields.Capacity);
             }
         }
         public int SliderDecimalPlaces(int index)
@@ -160,17 +160,17 @@ namespace MoveThisHere
 
             RefreshForbiddenTags();
             filteredStorage.FilterChanged();
-            NotifyNetworkDirty();
+            pendingState.Capture(this, SettingsFields.AllowBottle);
         }
         internal void OnChangeWillSpill()
         {
             willSpill = !willSpill;
-            NotifyNetworkDirty();
+            pendingState.Capture(this, SettingsFields.Spill);
         }
         internal void ToggleWillSelfDestruct()
         {
             willSelfDestruct = !willSelfDestruct;
-            NotifyNetworkDirty();
+            pendingState.Capture(this, SettingsFields.SelfDestruct);
         }
 
         protected override void OnCleanUp()
@@ -182,13 +182,6 @@ namespace MoveThisHere
 
         private HaulingPointNet.PendingState pendingState;
 
-        /// <summary>
-        /// Marks the settings as changed and lets <see cref="Update"/> coalesce the
-        /// burst of SetSliderValue calls produced while a slider is dragged into a
-        /// single packet.
-        /// </summary>
-        internal void NotifyNetworkDirty() => pendingState.Capture(this);
-
         [NonSerialized]
         internal FilterSync Filters;
 
@@ -198,24 +191,17 @@ namespace MoveThisHere
             Filters.Flush(this);
         }
 
-        internal void WriteNetworkState(HaulingPointStatePacket packet)
-        {
-            packet.Capacity = userMaxCapacity;
-            packet.SelfDestruct = willSelfDestruct;
-            packet.Spill = willSpill;
-            packet.AllowBottle = allowManualPumpingStationFetching;
-        }
-
-        /// <summary>Read access for the dev harness; the field is serialized and private.</summary>
+        /// <summary>Read access for multiplayer and the dev harness.</summary>
         internal bool WillSelfDestruct => willSelfDestruct;
 
-        internal void ApplyNetworkState(float capacity, bool selfDestruct, bool spill, bool allowBottle)
+        internal bool ApplyNetworkState(float capacity, bool selfDestruct, bool spill, bool allowBottle)
         {
             capacity = ClampCapacity(capacity);
             if (userMaxCapacity == capacity && storage.capacityKg == capacity && willSelfDestruct == selfDestruct
-                && willSpill == spill && allowManualPumpingStationFetching == allowBottle) return;
+                && willSpill == spill && allowManualPumpingStationFetching == allowBottle) return false;
 
             ApplySettings(capacity, selfDestruct, spill, allowBottle);
+            return true;
         }
 
         /// <summary>
@@ -268,7 +254,7 @@ namespace MoveThisHere
                     //this is copying settings TO the local variables from clipboard component
                     ApplySettings(component.userMaxCapacity, component.willSelfDestruct,
                         component.willSpill, component.allowManualPumpingStationFetching);
-                    NotifyNetworkDirty();
+                    pendingState.Capture(this, SettingsFields.All);
 
                 }
             }
