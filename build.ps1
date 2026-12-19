@@ -1,4 +1,4 @@
-# Build and optionally test MoveThisHere. Prefer the local SDK when available.
+# Build both mods and optionally run their tests. Prefer the local SDK when available.
 param(
     [string]$ONIPath = "C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded",
     [string]$Configuration = "Debug",
@@ -25,16 +25,22 @@ if (-not (Test-Path -LiteralPath $dotnet -PathType Leaf)) {
     $dotnet = (Get-Command dotnet -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
 }
 
-$project = Join-Path $root "MoveThisHere\MoveThisHere.csproj"
-$buildArgs = @("build", $project, "-c", $Configuration, "/p:ONIPath=$ONIPath")
+$buildArgs = @("-c", $Configuration, "/p:ONIPath=$ONIPath")
 if ($GameManaged) {
     $referenceDirectory = (Resolve-Path -LiteralPath $GameManaged).Path
     $buildArgs += "/p:GameManaged=$referenceDirectory"
 }
 
-& $dotnet @buildArgs
-if ($LASTEXITCODE -ne 0 -or -not $Test) {
-    exit $LASTEXITCODE
+foreach ($mod in "MoveThisHere", "OniMutiplayerPatch") {
+    $project = Join-Path $root "$mod\$mod.csproj"
+    & $dotnet build $project @buildArgs
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+}
+
+if (-not $Test) {
+    exit 0
 }
 
 $testProject = Join-Path $root "tests\MoveThisHere.Tests\MoveThisHere.Tests.csproj"
@@ -46,4 +52,10 @@ if ($LASTEXITCODE -ne 0) {
 
 $multiplayerTests = Join-Path $root "tests\MoveThisHere.Multiplayer.Tests\MoveThisHere.Multiplayer.Tests.csproj"
 & $dotnet run --project $multiplayerTests -c $Configuration
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
+$patchTests = Join-Path $root "tests\OniMutiplayerPatch.Tests\OniMutiplayerPatch.Tests.csproj"
+& $dotnet run --project $patchTests -c $Configuration -- (Join-Path $root "dist\OniMutiplayerPatch")
 exit $LASTEXITCODE

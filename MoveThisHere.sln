@@ -14,6 +14,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MoveThisHere.Tests", "tests
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MoveThisHere.Multiplayer.Tests", "tests\MoveThisHere.Multiplayer.Tests\MoveThisHere.Multiplayer.Tests.csproj", "{3248D3F4-BF4B-4DED-8DBB-F54DA31C0B59}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OniMutiplayerPatch", "OniMutiplayerPatch\OniMutiplayerPatch.csproj", "{1D8AACD5-9F46-4159-9188-03B3494A8E4D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OniMutiplayerPatch.Tests", "tests\OniMutiplayerPatch.Tests\OniMutiplayerPatch.Tests.csproj", "{9CAB7D9F-8E1B-4630-8A9D-24B1E46741AE}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -35,9 +39,18 @@ Global
 		{3248D3F4-BF4B-4DED-8DBB-F54DA31C0B59}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3248D3F4-BF4B-4DED-8DBB-F54DA31C0B59}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{3248D3F4-BF4B-4DED-8DBB-F54DA31C0B59}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1D8AACD5-9F46-4159-9188-03B3494A8E4D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1D8AACD5-9F46-4159-9188-03B3494A8E4D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1D8AACD5-9F46-4159-9188-03B3494A8E4D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1D8AACD5-9F46-4159-9188-03B3494A8E4D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9CAB7D9F-8E1B-4630-8A9D-24B1E46741AE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9CAB7D9F-8E1B-4630-8A9D-24B1E46741AE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9CAB7D9F-8E1B-4630-8A9D-24B1E46741AE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9CAB7D9F-8E1B-4630-8A9D-24B1E46741AE}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{EA0C264E-2925-46B7-9421-9BE30EEFA462} = {98307445-6B5C-4EB7-B392-22962DD804BA}
 		{3248D3F4-BF4B-4DED-8DBB-F54DA31C0B59} = {98307445-6B5C-4EB7-B392-22962DD804BA}
+		{9CAB7D9F-8E1B-4630-8A9D-24B1E46741AE} = {98307445-6B5C-4EB7-B392-22962DD804BA}
 	EndGlobalSection
 EndGlobal

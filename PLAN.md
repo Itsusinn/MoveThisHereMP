@@ -10,6 +10,13 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 ## 现在（Now）
 
+### OniMutiplayerPatch
+
+- `DONE` 独立打包，修复拖建无效发包、侧屏旧回调累积、普通 Tile 换材完工后客机缺砖。验证独立运行及与 MoveThisHere 2.4.0 联用（[测试清单](OniMutiplayerPatch/README.md)、MEMORY §3.15）。
+- `DONE` 1.0.0 首发准备，含独立封面和双语 Workshop 说明。尚未公开发布（MEMORY §10.2）。
+- `TODO` 有可用的整数滑块目标后补做实机重绑和改值。目前仅模拟覆盖（MEMORY §3.15）。
+- `TODO` 复查普通砖拆除后返料的落点与时序，比较连续多格快照和同一 NetId（MEMORY §3.15）。
+
 ### 串行重构
 
 1. `DONE` 按类型拆分 `HaulingPoint.cs`，将 `DeconstructableHaulingPoint` 和 `FilteredStorageHaulingPoint` 移入各自的同名文件。
@@ -26,7 +33,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 ### 建造补丁现状
 
 - `DONE` 双端下单、重复拖动去重、普通砖块换材蓝图、同格叠放、占用格与固体格（MEMORY §3.14）。
-- `TODO` 跟踪 ONI Together 普通砖块换材完工后客机缺砖，待上游修复后重测（禁用本模组仍复现，MEMORY §3.14）。
+- `TODO` 待 ONI Together 修复普通砖块换材后，禁用独立补丁重测上游（MEMORY §3.14、§3.15）。
 
 ## P2 验收项
 

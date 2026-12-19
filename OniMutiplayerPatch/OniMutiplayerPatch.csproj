@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <ONIPath Condition="'$(ONIPath)' == ''">C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded</ONIPath>
+    <GameManaged Condition="'$(GameManaged)' == ''">$(ONIPath)\OxygenNotIncluded_Data\Managed</GameManaged>
+    <ModFolder Condition="'$(ModFolder)' == ''">$(MSBuildProjectDirectory)\..\dist\OniMutiplayerPatch</ModFolder>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="0Harmony;Assembly-CSharp;Assembly-CSharp-firstpass;UnityEngine;UnityEngine.CoreModule">
+      <HintPath>$(GameManaged)\%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CheckBuildReferences" BeforeTargets="ResolveAssemblyReferences" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'%(Reference.HintPath)' != '' and !Exists('%(Reference.HintPath)')"
+           Text="Missing build reference: %(Reference.HintPath). Set ONIPath to the game install or GameManaged to the reference assembly directory." />
+  </Target>
+
+  <Target Name="AssembleModFolder" AfterTargets="Build">
+    <Copy SourceFiles="$(TargetPath);ModAssets\mod.yaml;ModAssets\mod_info.yaml;ModAssets\preview.png"
+          DestinationFolder="$(ModFolder)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Mod assembled at $(ModFolder)" />
+  </Target>
+</Project>

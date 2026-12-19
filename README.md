@@ -6,6 +6,8 @@ This is a fork of DoctorFeelGoodMD's [Move This Here](https://github.com/DoctorF
 
 > **Note:** Do not enable this mod alongside the original *Move This Here*. Both add the same building and will conflict. This fork uses its own `staticID` (`MoveThisHereMP`) — disable the original mod before enabling this one.
 
+For general ONI Together fixes, see [OniMutiplayerPatch](OniMutiplayerPatch/README.md). It is packaged separately and can run without MoveThisHere.
+
 ## Features
 
 The mod adds one temporary building, the **Hauling Point**, designed for fast, precise relocation rather than permanent storage:
@@ -47,7 +49,7 @@ Then enable **Move This Here (Multiplayer)** in the in-game mod list (and disabl
 Requires the .NET 8 SDK (`global.json` pins `8.0.100` with `rollForward: latestFeature`). `build.cmd` wraps `build.ps1`, prefers `_tools\dotnet\dotnet.exe` when present (otherwise using `dotnet` from `PATH`), and defaults to the game's standard Windows Steam path (`C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded`).
 
 ```powershell
-# Debug build -> dist/MoveThisHere/
+# Debug build -> dist/MoveThisHere/ and dist/OniMutiplayerPatch/
 build.cmd
 
 # Release build + automated tests
@@ -60,7 +62,7 @@ build.cmd -ONIPath "D:\SteamLibrary\steamapps\common\OxygenNotIncluded"
 build.cmd -GameManaged "C:\path\to\Managed"
 ```
 
-You can also invoke `dotnet build` directly, or open `MoveThisHere.sln` (mod plus both test programs) in Visual Studio or Rider:
+You can also invoke `dotnet build` directly, or open `MoveThisHere.sln` (two mods and three test programs) in Visual Studio or Rider:
 
 ```powershell
 dotnet build MoveThisHere.sln `
@@ -69,16 +71,19 @@ dotnet build MoveThisHere.sln `
 
 The build assembles a ready-to-use mod folder at `dist/MoveThisHere/` containing `MoveThisHere.dll`, `ONI_Together_API.dll`, `mod.yaml`, `mod_info.yaml`, `preview.png`, `anim/`, and `locales/`. Everything except the two DLLs is copied from `MoveThisHere/ModAssets/`, the single source for the mod's non-code files. `ONI_Together_API.dll` is vendored in `MoveThisHere/lib/` so no external NuGet feed is required.
 
-Running with `-Test` builds the mod and executes both test suites:
+The independent [OniMutiplayerPatch](OniMutiplayerPatch/README.md) project packages its own DLL and two YAML files in `dist/OniMutiplayerPatch/`. Install each mod from its own folder. Neither requires the other.
 
-1. **`tests/MoveThisHere.Tests`** — validates the assembled `dist/MoveThisHere/` folder and packet wire compatibility against the packaged DLLs, and fails when `workshop/desc_en.txt` or `desc_zh.txt` exceeds Steam's 8000-*byte* Workshop description limit (UTF-8 bytes, so each Chinese character costs three).
+Running with `-Test` builds both mods and executes three test suites.
+
+1. **`tests/MoveThisHere.Tests`** — validates the assembled `dist/MoveThisHere/` folder and packet wire compatibility against the packaged DLLs, and checks each `workshop/desc*.txt` file for both mods against Steam's 8000-byte UTF-8 limit.
 2. **`tests/MoveThisHere.Multiplayer.Tests`** — runs the multiplayer handlers against simulated game state and message delivery.
+3. **`tests/OniMutiplayerPatch.Tests`** — checks the separate package and simulates ONI Together build orders, side screen callbacks and tile updates.
 
 Placement, removal, and live sync across peers require in-game verification; see the [in-game test plan](#in-game-test-plan).
 
 ### Scripted in-game testing
 
-Both mods ship a file-driven test harness, so an agent (or a CI box with a desktop) can drive a real host/client pair without clicking the UI:
+ONI Together and MoveThisHere each ship a file-driven test harness. OniMutiplayerPatch adds no harness. A developer can drive a real host/client pair without clicking the UI.
 
 | Harness | Enabled by | Command file | Result file |
 |---|---|---|---|
@@ -149,17 +154,21 @@ Notes:
 ## Layout
 
 ```
-MoveThisHere.sln                      solution: the mod plus both test programs
+MoveThisHere.sln                      two mods and three test programs
 MoveThisHere/                         the mod project (C# 9.0, netstandard2.1)
   Multiplayer/                        ONI Together integration (packets, Harmony patches, MP wrapper)
   Dev/                                file-driven test harness (inactive unless MOVETHISHERE_TEST_DIR is set)
   lib/ONI_Together_API.dll            vendored API assembly, shipped with the mod
   ModAssets/                          files shipped with the mod: mod.yaml, mod_info.yaml, preview.png, anim/, locales/
+OniMutiplayerPatch/                   standalone ONI Together fixes (C# 9.0, netstandard2.1)
+  ModAssets/                          mod.yaml, mod_info.yaml and preview.png for the patch
 tests/MoveThisHere.Tests/             package, packet-compatibility and Workshop-text checks
 tests/MoveThisHere.Multiplayer.Tests/ simulated multiplayer handler tests
-workshop/                             Steam Workshop descriptions (desc_en.txt, desc_zh.txt; not shipped)
+tests/OniMutiplayerPatch.Tests/       patch package and simulated build, panel and world update tests
+workshop/                             English and Chinese Steam Workshop descriptions for each mod
 scripts/                              launch-two-instances.ps1 and harness.ps1 for scripted in-game tests
-dist/MoveThisHere/                    build output; this folder is the mod (git-ignored)
+dist/MoveThisHere/                    installable Hauling Point mod (git-ignored)
+dist/OniMutiplayerPatch/              installable compatibility patch (git-ignored)
 _tools/                               optional local SDK, reference assemblies, and caches (git-ignored)
 ```
 
@@ -192,6 +201,8 @@ A hauling point must put a new marker on the target layer. A fresh click can the
 ONI Together wraps a client's placement in `HostBroadcastPacket`. The host dispatches it locally and relays it to the other clients. `OnAllModsLoaded` installs the send and receive hooks by signature. An unavailable hook logs a warning and leaves that path to ONI Together.
 
 The automated suite checks hook selection and runs the production handlers with simulated tools, packets and grid objects. The in-game test plan records the separate LAN checks for placement and replacement.
+
+**Optional compatibility patch.** [OniMutiplayerPatch](OniMutiplayerPatch/README.md) also filters rejected build attempts when installed on its own. It protects completed ordinary tiles from late world updates after a material change and removes stale ONI Together listeners when side screens change targets. MoveThisHere still handles marker placement, settings and removal.
 
 #### 2. Removal
 
@@ -272,6 +283,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Generic filter sends | A tag call masks any outer call on that thread. Its finalizer restores the previous scope even on exceptions. | `Multiplayer/HaulingPointFilterPatch.cs` |
 | Packet direction | `Request = true`: client → host; `false`: host → all clients | `Multiplayer/HaulingPointPackets.cs` |
 | Placement tracking | Each thread tracks the innermost `TryBuild` and its placement evidence. The finalizer restores the previous call even on exceptions. | `Multiplayer/BuildToolPatch.cs` |
+| Optional patch placement tracking | Each thread tracks a pending attempt until `PostProcessBuild` supplies a result. The finalizer restores the parent attempt. | `OniMutiplayerPatch/BuildOrders.cs` |
 | Incoming ordinary build orders | Remember matching orders until the frame changes. Markers bypass this check. | `Multiplayer/UpstreamBuildDedup.cs` |
 
 ### Sync coverage
@@ -307,7 +319,8 @@ Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below
 - [x] Place from either peer, stack on an occupied cell and reject repeated drag events and solid tiles. (2026-12-19, `hp build`, scene scans and LAN dumps.)
 - [x] Drag ordinary tiles with repeated events and confirm one blueprint per cell. (2026-12-19, `hp vbuild` and `hp vcount` on both peers.)
 - [x] Queue a different material over an existing tile. (2026-12-19, both peers saw the original tile and the replacement blueprint.)
-- [ ] Keep the new tile on both peers after construction finishes. (2026-12-19, client lost the tile even with MoveThisHere disabled. See MEMORY §3.14.)
+- [ ] Keep the new tile on both peers with ONI Together alone. (2026-12-19, client lost the tile even with MoveThisHere disabled. See MEMORY §3.14.)
+- [x] Keep the new tile on both peers with [OniMutiplayerPatch](OniMutiplayerPatch/README.md) enabled. (2026-12-19, both replacement directions with and without MoveThisHere.)
 - [x] Mixed languages use the same numbered names. Rename both ways, reject duplicates, remove and rebuild without changing the sibling. (2026-12-19, LAN patch logs, `hp list` and `hp dump`.)
 - [x] Preserve localized names, a name equal to the building title and a custom `HaulingPoint #1` on rejoin and reload. Skip reserved numbers on placement. (2026-12-19, LAN save transfer and fresh host.)
 - [x] Load stacked markers before hosting and compare independent scene scans with targeted edits, removal, rebuilding and catch-up. (2026-12-19, LAN reload and rejoin.)
