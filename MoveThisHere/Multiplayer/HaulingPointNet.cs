@@ -65,6 +65,8 @@ namespace MoveThisHere.Multiplayer
 			return named != null ? (named.savedName ?? string.Empty) : string.Empty;
 		}
 
+		internal static HaulingPoint Find(int cell, string key) => Find(cell, key, out _, out _);
+
 		private static HaulingPoint Find(int cell, string key, out bool cellHasPoint, out bool keyTaken)
 		{
 			cellHasPoint = false;
@@ -139,7 +141,11 @@ namespace MoveThisHere.Multiplayer
 		private static void RefreshSideScreenIfOpen(HaulingPoint point, ulong sender)
 		{
 			if (sender == MP.LocalId) return;
+			RefreshSideScreenIfOpen(point);
+		}
 
+		internal static void RefreshSideScreenIfOpen(HaulingPoint point)
+		{
 			try
 			{
 				var selectable = point.GetComponent<KSelectable>();
@@ -273,6 +279,7 @@ namespace MoveThisHere.Multiplayer
 			var address = (Grid.PosToCell(point), NameOf(point));
 			LastRequestAt.Remove(address);
 			ConfirmedStorage.Remove(address);
+			point.Filters.ForgetConfirmation();
 		}
 
 		/// <summary>Client side: ask the host to remove it, do nothing locally yet.</summary>

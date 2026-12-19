@@ -2,6 +2,7 @@ using System.Reflection;
 using MoveThisHere;
 using MoveThisHere.Multiplayer;
 using ONI_Together.Networking.Packets.Architecture;
+using ONI_Together.Networking.Packets.World;
 using UnityEngine;
 
 // These doubles model the game and transport boundaries. The tests call the
@@ -17,11 +18,14 @@ namespace UnityEngine
     public static class Object
     {
         public static HaulingPoint[] Points = [];
+        public static void DontDestroyOnLoad(GameObject go) { }
         public static T[] FindObjectsOfType<T>() => Points.Cast<T>().ToArray();
     }
 
     public sealed class GameObject(string material, float temperature, HaulingPoint marker)
     {
+        public GameObject(string name) : this(name, 0, null) { }
+        public void AddComponent<T>() { }
         public string Material = material;
         public float Temperature = temperature;
         public PrimaryElement Primary = new();
@@ -140,6 +144,7 @@ public static class Grid
     public static readonly GameObject[,] Objects = new GameObject[Solid.Length, (int)ObjectLayer.NumLayers];
     public static bool IsValidCell(int cell) => cell >= 0 && cell < Solid.Length;
     public static int PosToCell(HaulingPoint point) => point.Cell;
+    public static int PosToCell(TreeFilterable tree) => tree.Cell;
     public static int PosToCell(GameObject go) => go.GetComponent<HaulingPoint>().Cell;
     public static int PosToCell(Vector3 position) => position.Cell;
     public static Vector3 CellToPosCCC(int cell, SceneLayer layer) => default;
@@ -231,6 +236,53 @@ public sealed class UserNameable(string name) : MonoBehaviour
     }
 }
 
+public sealed class TreeFilterable(HaulingPoint point, int cell) : MonoBehaviour
+{
+    public int Cell = cell;
+    public int GenericSends;
+    public Action OnUpdate;
+    private readonly HashSet<Tag> tags = [];
+    public T GetComponent<T>() where T : class => point as T;
+    public HashSet<Tag> GetTags() => tags;
+
+    private void OnSpawn() => HaulingPointFilterPatch.AfterSpawn(this);
+    public void Spawn(params string[] saved)
+    {
+        UpdateFilters(saved.Select(name => new Tag(name)).ToHashSet());
+        OnSpawn();
+    }
+
+    public void UpdateFilters(HashSet<Tag> next)
+    {
+        HaulingPointFilterPatch.BeforeUpdate(this, next);
+        tags.Clear();
+        tags.UnionWith(next);
+        OnUpdate?.Invoke();
+    }
+
+    public void AddTagToFilter(Tag tag) => Change(tag, true);
+    public void RemoveTagFromFilter(Tag tag) => Change(tag, false);
+
+    private void Change(Tag tag, bool add)
+    {
+        HaulingPointFilterPatch.Edit state;
+        if (add) HaulingPointFilterPatch.BeforeAdd(this, tag, out state);
+        else HaulingPointFilterPatch.BeforeRemove(this, tag, out state);
+        try
+        {
+            if (tags.Contains(tag) == add) return;
+            var next = new HashSet<Tag>(tags);
+            if (add) next.Add(tag);
+            else next.Remove(tag);
+            UpdateFilters(next);
+            // ONI Together's postfix sends on both peers, even while MP.Applying.
+            var packet = new BuildingConfigPacket(Cell, NetId, tag.Name, add);
+            if (MP.InSession && HaulingPointFilterPatch.BeforeSend(packet)) GenericSends++;
+        }
+        finally { HaulingPointFilterPatch.Finalizer(state); }
+    }
+}
+
 public sealed class KSelectable;
 
 public sealed class SelectTool
@@ -256,6 +308,9 @@ namespace MoveThisHere
     public sealed class HaulingPoint(int cell, string name, float capacity = 100f)
     {
         private UserNameable userNameable;
+        private TreeFilterable tree;
+        public TreeFilterable Tree => tree ??= new TreeFilterable(this, Cell) { NetId = Cell };
+        internal FilterSync Filters;
         public bool isSpawned = true;
         public bool Removing;
         public readonly DeconstructableHaulingPoint Removal = new();
@@ -266,7 +321,7 @@ namespace MoveThisHere
         public T GetComponent<T>() where T : class
         {
             userNameable ??= new UserNameable(name) { Point = this, NetId = Cell };
-            return (userNameable as T) ?? (Removal as T) ?? (StorageData as T);
+            return (userNameable as T) ?? (Removal as T) ?? (StorageData as T) ?? (Tree as T);
         }
 
         internal void WriteNetworkState(HaulingPointStatePacket packet) => packet.Capacity = Capacity;
@@ -312,8 +367,28 @@ namespace ONI_Together.Networking
 
     public static class PacketSender
     {
+        public static void SendToHost(IPacket packet, PacketSendMode mode) => throw new NotSupportedException();
+        public static void SendToAllClients(IPacket packet, PacketSendMode mode) => throw new NotSupportedException();
+        public static void SendToHost(object packet, PacketSendMode mode) => throw new NotSupportedException();
+        public static void SendToAllClients(IPacket packet) => throw new NotSupportedException();
         public static void SendToAllOtherPeers(object packet) => throw new NotSupportedException();
         public static void SendToAllOtherPeers(IPacket packet) => throw new NotSupportedException();
+    }
+}
+
+namespace ONI_Together.Networking.Packets.World
+{
+    public enum BuildingConfigType : byte { Float, String = 4 }
+    public class BuildingConfigPacket(int cell, int id, string tag, bool add = true) : IPacket
+    {
+        public int Cell = cell;
+        public int NetId = id;
+        public int ConfigHash = (add ? "StorageFilterAdd" : "StorageFilterRemove").GetHashCode();
+        public BuildingConfigType ConfigType = BuildingConfigType.String;
+        public string StringValue = tag;
+        public void OnDispatched() => throw new NotSupportedException();
+        public void Serialize(BinaryWriter writer) => throw new NotSupportedException();
+        public void Deserialize(BinaryReader reader) => throw new NotSupportedException();
     }
 }
 

@@ -6,6 +6,42 @@ using UnityEngine;
 
 namespace MoveThisHere.Multiplayer
 {
+	/// <summary>A null list asks for the saved filter. An empty list clears it.</summary>
+	public sealed class HaulingPointFilterPacket : IPacket
+	{
+		public int Cell;
+		public string Key = string.Empty;
+		public bool Request;
+		public List<string> Tags;
+
+		public void Serialize(BinaryWriter writer)
+		{
+			writer.Write(Cell);
+			writer.Write(Key ?? string.Empty);
+			writer.Write(Request);
+			writer.Write(Tags?.Count ?? -1);
+			if (Tags != null)
+				foreach (string tag in Tags) writer.Write(tag);
+		}
+
+		public void Deserialize(BinaryReader reader)
+		{
+			Cell = reader.ReadInt32();
+			Key = reader.ReadString();
+			Request = reader.ReadBoolean();
+			int count = reader.ReadInt32();
+			if (count < -1) throw new InvalidDataException("Invalid filter tag count");
+			Tags = count == -1 ? null : new List<string>();
+			for (int i = 0; i < count; i++) Tags.Add(reader.ReadString());
+		}
+
+		public void OnDispatched()
+		{
+			try { FilterSync.Apply(this); }
+			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] ApplyFilter failed: " + e); }
+		}
+	}
+
 	public sealed class HaulingPointRenamePacket : IPacket
 	{
 		public int Cell;

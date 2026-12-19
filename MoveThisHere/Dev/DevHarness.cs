@@ -138,6 +138,7 @@ namespace MoveThisHere.Dev
                          + "cap <cell> <name|-> <kg> | toggle <cell> <name|-> bottle|drop|spill <0|1> | "
                          + "rename <cell> <name> <new> | remove <cell> <name> | "
                          + "fill <cell> <name> <element|prefab> <kg> | select <cell> <name> | "
+                         + "filter <cell> <name> [add|remove <tag>|clear] | "
                          + "tags <cell> <name> | copy <srcCell> <srcName> <dstCell> <dstName> | log <text>";
 
                 case "status":
@@ -352,6 +353,29 @@ namespace MoveThisHere.Dev
                     // Opens the side screen, for "change it elsewhere while the panel is open".
                     SelectTool.Instance.Select(selectable, true);
                     return "selected " + Escape(HaulingPointNet.NameOf(point));
+                }
+
+                case "filter":
+                {
+                    if (!InGame()) return "not in game";
+                    var args = command.Arguments;
+                    var point = RequirePoint(CellArg(args, 0), Arg(args, 1));
+                    var filter = point.GetComponent<TreeFilterable>();
+                    if (filter == null) return "no TreeFilterable";
+                    string action = Arg(args, 2);
+                    if (action == "clear" && args.Length == 3) filter.UpdateFilters(new HashSet<Tag>());
+                    else if ((action == "add" || action == "remove") && args.Length == 4 && args[3].Length > 0)
+                    {
+                        var tag = new Tag(args[3]);
+                        if (action == "add") filter.AddTagToFilter(tag);
+                        else filter.RemoveTagFromFilter(tag);
+                    }
+                    else if (args.Length != 2) return "usage: hp filter <cell> <name> [add|remove <tag>|clear]";
+
+                    var names = new List<string>();
+                    foreach (var tag in filter.GetTags()) names.Add(tag.Name);
+                    names.Sort(StringComparer.Ordinal);
+                    return "accepted=" + (names.Count == 0 ? "<none>" : string.Join(",", names));
                 }
 
                 case "tags":

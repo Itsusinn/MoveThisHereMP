@@ -189,7 +189,14 @@ namespace MoveThisHere
         /// </summary>
         internal void NotifyNetworkDirty() => pendingState.Capture(this);
 
-        private void Update() => pendingState.Flush(this);
+        [NonSerialized]
+        internal FilterSync Filters;
+
+        private void Update()
+        {
+            pendingState.Flush(this);
+            Filters.Flush(this);
+        }
 
         internal void WriteNetworkState(HaulingPointStatePacket packet)
         {

@@ -27,7 +27,7 @@ When ONI Together is installed, host and clients stay in sync for:
 - placement (including cells already occupied by another building),
 - removal and Auto-Drop self-destruct,
 - capacity slider and all three user-menu toggles (**Auto-Bottle**, **Auto-Drop**, **Auto-Spill**),
-- stored contents, storage filter, and fill meter,
+- stored contents, fill meter, and an independent material filter for each marker on a shared cell,
 - default and custom Hauling Point names. New multiplayer markers use `HaulingPoint #1`, `HaulingPoint #2`, etc. in every language. Single-player names remain localized.
 
 All players must run the same versions of **ONI Together** and **MoveThisHere**. See [Multiplayer design](#multiplayer-design) for architecture details, sync coverage, known limitations, and the [in-game test plan](#in-game-test-plan).
@@ -116,6 +116,7 @@ Harness commands (results are one line per command, so they can be asserted on):
 | `hp fill <cell> <name> <element\|prefab> <kg>` | adds an element resource (or a prefab such as a bottled item) to the marker's storage |
 | `hp store <cell> <name> <itemCell>` | moves the first item lying on `itemCell` into the marker through `Storage.Store`, the call a duplicant's delivery ends in (for delivery/drop tests that should not wait for a dupe) |
 | `hp select <cell> <name>` | selects the marker, opening its side screen |
+| `hp filter <cell> <name> [add\|remove <tag>\|clear]` | reads the sorted accepted material tags, or changes them through `TreeFilterable` and prints the immediate local result. Use internal names such as `SandStone` and `Water`. Read again on both peers after sync. |
 | `hp tags <cell> <name>` | prints the marker's forbidden fetch tags (Auto-Bottle off → `LiquidSource,GasSource`) |
 | `hp copy <srcCell> <srcName> <dstCell> <dstName>` | runs the copy-settings tool from one marker onto another |
 
@@ -231,7 +232,17 @@ ONI Together's per-item `StorageItemPacket` is not usable for marker contents: i
 
 The host is the only writer: a client's local contents are replaced by the host's snapshot when the client joins (a ticker asks once per marker) and after any local store, because duplicants run on the host. Applying a snapshot removes the client's items without dropping them in the world and respawns the listed ones, so contents, fill meter and Auto-Drop agree with the host. ONI Together's item packet is skipped for hauling points, which also removes the `queued pending removal` log noise those deliveries used to produce.
 
-#### 6. Packet registration
+#### 6. Material filters
+
+Each marker saves its accepted materials through the game's `TreeFilterable`. Auto-Bottle separately controls which sources duplicants may fetch from. Changing it leaves the accepted materials alone.
+
+In multiplayer, `HaulingPointFilterPatch` watches `UpdateFilters` after the tree finishes spawning. Add, remove, clear and copy operations before the next marker update produce one sorted snapshot if the set changed. Opening the panel or reapplying the same selection sends nothing. Clients propose the whole set by cell and exact name. The host applies proposals in arrival order and broadcasts its effective set to every client, including the author. Concurrent edits to the same filter replace the whole selection. An incoming snapshot flushes any unsent client edit first.
+
+On join, reconnect or rename, clients request each unconfirmed filter on the contents ticker. A query carries a tag count of `-1`. A count of `0` clears the selection. The client retries until it receives a snapshot, independently of stored items.
+
+ONI Together 0.8.2 addresses `StorageFilterAdd` and `StorageFilterRemove` by the NetId shared by stacked markers. During the corresponding marker call, the mod suppresses only the matching string `BuildingConfigPacket` at `PacketSender.SendToHost` and `SendToAllClients`, checking operation, cell, NetId and tag. Ordinary buildings keep their upstream sync. If installation fails, the mod logs a warning and leaves filtering to ONI Together, which cannot distinguish stacked markers.
+
+#### 7. Packet registration
 
 `MoveThisHere_Patch.OnAllModsLoaded` calls `PacketRegistryAPI.AutoRegisterAll` for this assembly. Packets are plain duck-typed classes with `Serialize` / `Deserialize` / `OnDispatched`; ONI Together wraps them in `ModApiPacket<T>` (its registry cannot rely on interface identity across assemblies).
 
@@ -247,6 +258,8 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Settings edit | Idle → Pending (captured at edit time, 0.2 s debounce) → committed by the host or sent to it | `HaulingPointNet.PendingState` |
 | Settings values | A whole settings set is written only by `HaulingPoint.ApplySettings`, which clamps capacity to the slider range and derives the Auto-Bottle fetch filter | `HaulingPoint.cs` |
 | Stored contents | Unconfirmed → Confirmed: a client asks for a marker's contents until the host answers; the host broadcasts again on every store/remove | `Multiplayer/StorageSync.cs`, `HaulingPointNet.ApplyStorage` |
+| Material filters | Spawn → ready. First change → pending until flush. Clients poll until confirmed for the current address and session. | `Multiplayer/FilterSync.cs`, `StorageSync.Tick` |
+| Generic filter sends | A tag call masks any outer call on that thread. Its finalizer restores the previous scope even on exceptions. | `Multiplayer/HaulingPointFilterPatch.cs` |
 | Packet direction | `Request = true`: client → host; `false`: host → all clients | `Multiplayer/HaulingPointPackets.cs` |
 | Placement tracking | Each thread tracks the innermost `TryBuild` and its placement evidence. The finalizer restores the previous call even on exceptions. | `Multiplayer/BuildToolPatch.cs` |
 | Incoming ordinary build orders | Remember matching orders until the frame changes. Markers bypass this check. | `Multiplayer/UpstreamBuildDedup.cs` |
@@ -262,7 +275,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Auto-Bottle / Auto-Drop / Auto-Spill toggles | `HaulingPointStatePacket` (this mod) |
 | Stored contents | `HaulingPointStoragePacket` (this mod, host-authoritative, cell + name; broadcast on every store/remove and answered on request) |
 | Fill meter | Drawn from the synced contents, so it matches on every peer |
-| Storage filter | ONI Together `TreeFilterable` tag sync → `BuildingConfigPacket` → `StorageFilterHandler` |
+| Storage filter | Host-confirmed `HaulingPointFilterPacket` per cell and name (see [Material filters](#6-material-filters)) |
 | Names (`UserNameable`) | Language-independent multiplayer defaults and host-confirmed `HaulingPointRenamePacket` by cell and previous name |
 
 ### Known limitations
@@ -281,6 +294,8 @@ Run with a host and one or two clients (two or three machines):
 
 - [ ] **Stage 7, mixed languages.** Check both logs for the rename filter installation. With English and Chinese peers, place stacked markers from both sides. Compare `hp list` and `hp dump`, edit settings and contents, rename each way, reject duplicates, remove and rebuild immediately. Verify the sibling stays unchanged and a normal building still syncs its name.
 - [ ] **Stage 7, saved names.** Load and rejoin with localized names, a custom name equal to the building title and a custom `HaulingPoint #1`. Verify all survive, new numbers skip occupied names, and solo placements still use the local language.
+- [ ] **Stage 7, stacked material filters.** Check each log for `TreeFilterable / PacketSender.SendToHost + SendToAllClients filter sync installed`. Stack A and B. Run `hp filter <cell> A add SandStone` on a client and `hp filter <cell> B add Water` on the host. Read both with `hp filter <cell> <name>` on the host, author and another client. Rename A, remove a tag, select a category and clear it. Check B remains unchanged, the open panel updates and `hp tags` still follows Auto-Bottle independently.
+- [ ] **Stage 7, filter persistence and compatibility.** Save with distinct filters, reload, edit while a client is away and compare accepted tags after rejoin. Verify copy settings, ordinary storage bin sync in both directions and solo filter edits.
 - [x] Host places a hauling point → every client sees a finished marker, not a ghost. (Verified 2026-12-07, host + 1 client on the `夹层` save: markers at cells 144496 and 144488 appeared on the client with the same name and NetId.)
 - [ ] **Client A places one in a 3-player session → host and client B both see it.**
 - [x] **Place a hauling point on a cell already occupied by a vanilla building → it appears on every peer (the case ONI Together's validation rejects).** (Verified 2026-12-07: built on a Ladder cell, 144488; both peers list the marker and the Ladder's `dump` record is unchanged.)

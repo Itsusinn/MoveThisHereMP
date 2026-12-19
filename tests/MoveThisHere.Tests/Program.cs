@@ -50,6 +50,21 @@ Run("Rename request carries both names", () => CheckPacket(
     "06 00 00 00 02 23 32 03 42 6F 78 01",
     packet => (packet.Cell, packet.Key, packet.Name, packet.Request)));
 
+Run("Filter query is distinct from a clear request", () => CheckPacket(
+    new HaulingPointFilterPacket { Cell = 7, Key = "A", Request = true },
+    "07 00 00 00 01 41 01 FF FF FF FF",
+    packet => (packet.Cell, packet.Key, packet.Request, packet.Tags?.Count)));
+
+Run("Filter clear request", () => CheckPacket(
+    new HaulingPointFilterPacket { Cell = 7, Key = "A", Request = true, Tags = [] },
+    "07 00 00 00 01 41 01 00 00 00 00",
+    packet => (packet.Cell, packet.Key, packet.Request, packet.Tags?.Count)));
+
+Run("Filter broadcast with two materials", () => CheckPacket(
+    new HaulingPointFilterPacket { Cell = 7, Key = "点", Tags = ["SandStone", "Water"] },
+    "07 00 00 00 03 E7 82 B9 00 02 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 05 57 61 74 65 72",
+    packet => (packet.Cell, packet.Key, packet.Request, string.Join(",", packet.Tags))));
+
 Run("Storage broadcast carries prefab, mass, temperature and NetId", () => CheckPacket(
     new HaulingPointStoragePacket
     {

@@ -8,7 +8,8 @@ namespace MoveThisHere.Multiplayer
 	/// Client-side catch-up for markers that existed before this client joined: the
 	/// world transfer rebuilds the buildings but not their storage, so each client
 	/// asks the host once per marker and the host answers with
-	/// <see cref="HaulingPointStoragePacket"/>. The ticker is created only when ONI
+	/// <see cref="HaulingPointStoragePacket"/>. Filters use the same poll with
+	/// independent confirmations. The ticker is created only when ONI
 	/// Together is present and does nothing outside a client session.
 	/// </summary>
 	internal static class StorageSync
@@ -41,6 +42,7 @@ namespace MoveThisHere.Multiplayer
 			{
 				// A new session starts with whatever this client has; old answers do not apply.
 				HaulingPointNet.ClearConfirmedStorage();
+				FilterSync.EndClientSession();
 				return;
 			}
 			if (Time.unscaledTime < nextPoll) return;
@@ -52,6 +54,7 @@ namespace MoveThisHere.Multiplayer
 				if (point == null || point.Removing) continue;
 				var key = (Grid.PosToCell(point), HaulingPointNet.NameOf(point));
 				present.Add(key);
+				point.Filters.Poll(point);
 				if (HaulingPointNet.IsStorageConfirmed(key.Item1, key.Item2)) continue;
 
 				// Unconfirmed marker: ask once per poll until the host answers.

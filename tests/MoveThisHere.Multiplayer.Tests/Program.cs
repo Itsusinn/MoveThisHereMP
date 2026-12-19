@@ -4,6 +4,7 @@ using MoveThisHere.Multiplayer;
 using ONI_Together_API.Networking;
 using ONI_Together.Networking.Packets.Tools.Build;
 using ONI_Together.Networking.Packets.World.Buildings;
+using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.Packets.Architecture;
 using HarmonyLib;
 
@@ -28,6 +29,10 @@ Run("Cross-language stacks agree across spawn orders and saved names", CrossLang
 Run("Single player keeps localized numbering and saved titles", SoloNames);
 Run("Rebuilding before cleanup reuses a clean address", ReusedAddress);
 Run("Rename sends are isolated through nested calls and exceptions", ScopedRenames);
+Run("Filter hooks target both exact senders and restore nested calls", ScopedFilters);
+Run("Stacked filters converge on host, author and other client without echoes", StackedFilters);
+Run("Filter sync rejects stale, ambiguous and wrong-direction edits", FilterAddresses);
+Run("Filter join and reconnect request the saved set independently of contents", FilterReconnect);
 Run("A lone marker rejects stale names including storage snapshots", StaleSingleName);
 Run("Stale marker name never updates or removes another marker", StaleName);
 Run("Stacked markers require a unique exact name for updates and removal", MatchStackedMarkers);
@@ -578,6 +583,234 @@ static void StackedRemovalRequests()
     PacketSenderAPI.Pending.Clear();
 }
 
+static void ScopedFilters()
+{
+    var harmony = new Harmony();
+    HaulingPointFilterPatch.Apply(harmony);
+    Equal(6, harmony.Patches.Count, "Filter hook count");
+    foreach (string name in new[] { "SendToHost", "SendToAllClients" })
+    {
+        var send = typeof(ONI_Together.Networking.PacketSender).GetMethod(name,
+            [typeof(IPacket), typeof(ONI_Together.Networking.PacketSendMode)]);
+        Equal(nameof(HaulingPointFilterPatch.BeforeSend), harmony.Patches[send].Prefix.Name, name);
+    }
+    foreach (string name in new[] { "AddTagToFilter", "RemoveTagFromFilter" })
+        Equal(nameof(HaulingPointFilterPatch.Finalizer), harmony.Patches[typeof(TreeFilterable).GetMethod(name)].Finalizer.Name, name);
+
+    PacketSenderAPI.Pending.Clear();
+    var point = new HaulingPoint(5, "A");
+    MP.UsePeer(2, point);
+    var tree = point.Tree;
+    tree.Spawn();
+    var bin = new TreeFilterable(null, 5) { NetId = 5 };
+    var packet = new BuildingConfigPacket(5, 5, "Water");
+    tree.OnUpdate = () =>
+    {
+        bool Pass(object p) => HaulingPointFilterPatch.BeforeSend(p);
+        Equal(false, Pass(packet), "Matching add");
+        Equal(true, Pass(new BuildingConfigPacket(5, 5, "Water", false)), "Remove during add");
+        Equal(true, Pass(new BuildingConfigPacket(6, 5, "Water")), "Other cell");
+        Equal(true, Pass(new BuildingConfigPacket(5, 7, "Water")), "Other id");
+        Equal(true, Pass(new BuildingConfigPacket(5, 5, "Ice")), "Other tag");
+        Equal(true, Pass(new BuildingConfigPacket(5, 5, "Water") { ConfigType = BuildingConfigType.Float }), "Other kind");
+        Equal(true, Pass(new BuildingConfigPacket(5, 5, "Water") { ConfigHash = "StorageSweepOnly".GetHashCode() }), "Other config");
+        Equal(true, Pass(new OtherConfigPacket()), "Subclass");
+        Equal(true, Pass(new HaulingPointFilterPacket()), "Mod packet");
+        bin.AddTagToFilter(new Tag("Water"));
+        Equal(1, bin.GenericSends, "Nested ordinary bin");
+        bin.OnUpdate = () => throw new ApplicationException();
+        try { bin.RemoveTagFromFilter(new Tag("Water")); }
+        catch (ApplicationException) { }
+        Equal(false, Pass(packet), "Outer scope restored");
+        throw new ApplicationException();
+    };
+    try { tree.AddTagToFilter(new Tag("Water")); }
+    catch (ApplicationException) { }
+    Equal(1, bin.GenericSends, "Reached nested send");
+    Equal(true, HaulingPointFilterPatch.BeforeSend(packet), "Exception ended marker scope");
+    tree.OnUpdate = null;
+    point.Filters.Flush(point);
+    PacketSenderAPI.Pending.Clear();
+    MP.InSession = false;
+    try
+    {
+        tree.RemoveTagFromFilter(new Tag("Water"));
+        point.Filters.Flush(point);
+        Equal(0, tree.GetTags().Count, "Solo game still edits the filter");
+        Equal(0, PacketSenderAPI.Pending.Count, "Solo network traffic");
+    }
+    finally { MP.InSession = true; }
+}
+
+static void StackedFilters()
+{
+    PacketSenderAPI.Pending.Clear();
+    var peers = Enumerable.Range(0, 3).Select(_ => new[] { new HaulingPoint(4, "A"), new HaulingPoint(4, "B") }).ToArray();
+    foreach (var p in peers.SelectMany(pair => pair)) p.Tree.Spawn();
+    void Use(ulong id) => MP.UsePeer(id, peers[id - 1]);
+    void Deliver(params ulong[] recipients)
+    {
+        foreach (var id in recipients)
+        {
+            var (recipient, packet) = PacketSenderAPI.Pending.Dequeue();
+            Equal(id, recipient, "Filter recipient");
+            Use(id);
+            packet.OnDispatched();
+            foreach (var p in peers[id - 1]) p.Filters.Flush(p);
+        }
+        Equal(0, PacketSenderAPI.Pending.Count, "No extra sends");
+    }
+    void Check(string a, string b)
+    {
+        foreach (var pair in peers)
+        {
+            Equal(a, string.Join(",", pair[0].Tree.GetTags()), "A");
+            Equal(b, string.Join(",", pair[1].Tree.GetTags()), "B");
+            Equal(0, pair.Sum(p => p.Tree.GenericSends), "No shared NetId sends");
+        }
+    }
+
+    Use(2);
+    var author = peers[1][0];
+    author.Tree.AddTagToFilter(new Tag("SandStone"));
+    author.Tree.AddTagToFilter(new Tag("Ice"));
+    author.Tree.RemoveTagFromFilter(new Tag("Ice"));
+    author.Filters.Flush(author);
+    Equal(1, PacketSenderAPI.Pending.Count, "Single batch");
+    Deliver(1, 2, 3);
+    Use(1);
+    var host = peers[0][1];
+    host.Tree.AddTagToFilter(new Tag("Water"));
+    host.Filters.Flush(host);
+    Deliver(2, 3);
+    Check("SandStone", "Water");
+    Use(2);
+    author.Tree.AddTagToFilter(new Tag("SandStone"));
+    author.Tree.RemoveTagFromFilter(new Tag("Ice"));
+    author.Tree.UpdateFilters([new Tag("SandStone")]);
+    author.Tree.AddTagToFilter(new Tag("Ice"));
+    author.Tree.RemoveTagFromFilter(new Tag("Ice"));
+    author.Filters.Flush(author);
+    Deliver();
+    author.Tree.AddTagToFilter(new Tag("Ice"));
+    Use(1);
+    var other = peers[0][0];
+    other.Tree.UpdateFilters([new Tag("Water")]);
+    other.Filters.Flush(other);
+    Deliver(2, 3, 1, 2, 3);
+    foreach (var pair in peers) Equal(true, pair[0].Tree.GetTags().SetEquals([new Tag("Ice"), new Tag("SandStone")]), "Unsent edit survived");
+    Use(2);
+    // The host's earlier clear arrives while a client has an unsent edit.
+    author.Tree.RemoveTagFromFilter(new Tag("Ice"));
+    author.Tree.RemoveTagFromFilter(new Tag("SandStone"));
+    Use(1);
+    other.Tree.UpdateFilters([]);
+    other.Filters.Flush(other);
+    Deliver(2, 3, 1, 2, 3);
+    Check("", "Water");
+    Use(3);
+    var client = peers[2][1];
+    client.Tree.UpdateFilters([]);
+    client.Filters.Flush(client);
+    Deliver(1, 2, 3);
+    Check("", "");
+}
+
+static void FilterAddresses()
+{
+    PacketSenderAPI.Pending.Clear();
+    var point = new HaulingPoint(7, "A");
+    var duplicate = new HaulingPoint(7, "A");
+    MP.UsePeer(1, point, duplicate);
+    point.Tree.Spawn("Water");
+    duplicate.Tree.Spawn();
+    var edit = new HaulingPointFilterPacket { Cell = 7, Key = "A", Request = true, Tags = ["Ice"] };
+    edit.OnDispatched();
+    duplicate.Tree.AddTagToFilter(new Tag("Copper"));
+    duplicate.Filters.Flush(duplicate);
+    Equal(0, PacketSenderAPI.Pending.Count, "Ambiguous incoming and outgoing edits");
+    Equal("Water", point.Tree.GetTags().Single().Name, "Ambiguous target");
+    MP.UsePeer(2, point, duplicate);
+    edit.Request = false;
+    edit.OnDispatched();
+    point.Filters.Poll(point);
+    Equal("Water", point.Tree.GetTags().Single().Name, "Ambiguous broadcast");
+    Equal(0, PacketSenderAPI.Pending.Count, "No ambiguous query");
+    MP.UsePeer(1, point, duplicate);
+    edit.Request = true;
+    duplicate.Removing = true;
+    point.GetComponent<UserNameable>().SetName("New");
+    PacketSenderAPI.Pending.Clear();
+    edit.OnDispatched();
+    edit.Key = "New";
+    edit.Request = false;
+    edit.OnDispatched();
+    Equal("Water", point.Tree.GetTags().Single().Name, "Host ignores stale keys and broadcasts");
+    MP.UsePeer(2, point);
+    edit.Request = true;
+    edit.OnDispatched();
+    Equal("Water", point.Tree.GetTags().Single().Name, "Client ignores proposals");
+    MP.UsePeer(1, point);
+    point.Tree.OnUpdate = () => Equal(true, MP.Applying, "Network edit guard");
+    edit.OnDispatched();
+    Equal(false, MP.Applying, "Guard restored");
+    Equal("Ice", point.Tree.GetTags().Single().Name, "Current name");
+    Equal(2, PacketSenderAPI.Pending.Count, "One ack per client");
+    PacketSenderAPI.Pending.Clear();
+    point.Tree.OnUpdate = () => throw new ApplicationException();
+    edit.Tags = ["Copper"];
+    try { FilterSync.Apply(edit); }
+    catch (ApplicationException) { }
+    Equal(false, MP.Applying, "Guard restored after exception");
+}
+
+static void FilterReconnect()
+{
+    PacketSenderAPI.Pending.Clear();
+    var host = new HaulingPoint(5, "搬运点 #1");
+    var client = new HaulingPoint(5, "搬运点 #1");
+    host.Tree.Spawn("SandStone");
+    client.Tree.Spawn("Water");
+    void Poll()
+    {
+        MP.UsePeer(2, client);
+        HaulingPointNet.ConfirmStorage(5, HaulingPointNet.NameOf(client));
+        UnityEngine.Time.unscaledTime += 3;
+        StorageSync.Tick();
+    }
+    void CatchUp(string material)
+    {
+        Poll();
+        var (id, request) = PacketSenderAPI.Pending.Dequeue();
+        Equal(1UL, id, "Poll host");
+        Equal(true, request is HaulingPointFilterPacket { Request: true, Tags: null }, "Read only");
+        MP.UsePeer(1, host);
+        request.OnDispatched();
+        MP.UsePeer(2, client);
+        PacketSenderAPI.Pending.Dequeue().Packet.OnDispatched();
+        PacketSenderAPI.Pending.Dequeue(); // sibling client
+        client.Filters.Flush(client);
+        Poll();
+        Equal(material, client.Tree.GetTags().Single().Name, "Saved filter restored");
+        Equal(0, PacketSenderAPI.Pending.Count, "Load and confirmed poll send nothing");
+    }
+    Poll();
+    PacketSenderAPI.Pending.Clear(); // lost first answer
+    CatchUp("SandStone");
+    MP.UsePeer(1, host);
+    StorageSync.Tick();
+    host.Tree.UpdateFilters([new Tag("Ice")]);
+    host.Filters.Flush(host);
+    PacketSenderAPI.Pending.Clear();
+    CatchUp("Ice");
+    new HaulingPointRenamePacket { Cell = 5, Key = "搬运点 #1", Name = "New" }.OnDispatched();
+    Poll();
+    Equal(true, PacketSenderAPI.Pending.Dequeue().Packet is HaulingPointFilterPacket { Key: "New", Tags: null },
+        "A rename asks again at the new address");
+    Equal(0, PacketSenderAPI.Pending.Count, "No stale address query");
+    HaulingPointNet.ClearConfirmedStorage();
+}
+
 static void StorageFollowsHost()
 {
     var hostMarker = new HaulingPoint(4, "Marker");
@@ -860,6 +1093,7 @@ static void Equal<T>(T expected, T actual, string field)
 
 sealed class OtherBuildPacket(int cell) : BuildPacket(cell, false);
 sealed class OtherRenamePacket(int id, string name) : UserNameableChangePacket(id, name);
+sealed class OtherConfigPacket() : BuildingConfigPacket(5, 5, "Water");
 
 sealed class SettingsPeers
 {

@@ -42,6 +42,7 @@ namespace MoveThisHere
             // shared with another building is not rejected by its validation.
             BuildPacketPatch.Apply(harmony);
             HaulingPointRenamePatch.Apply(harmony);
+            HaulingPointFilterPatch.Apply(harmony);
             // Keep HaulingPointStatePacket the only writer of the capacity slider;
             // ONI Together's generic slider path duplicates it (see the patch file).
             HaulingPointSliderPatch.Apply(harmony);
