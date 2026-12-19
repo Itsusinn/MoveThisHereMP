@@ -49,7 +49,7 @@ namespace MoveThisHere.Multiplayer
 			var present = new HashSet<(int Cell, string Key)>();
 			foreach (var point in UnityEngine.Object.FindObjectsOfType<HaulingPoint>())
 			{
-				if (point == null) continue;
+				if (point == null || point.Removing) continue;
 				var key = (Grid.PosToCell(point), HaulingPointNet.NameOf(point));
 				present.Add(key);
 				if (HaulingPointNet.IsStorageConfirmed(key.Item1, key.Item2)) continue;

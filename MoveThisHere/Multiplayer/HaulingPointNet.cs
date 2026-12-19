@@ -76,7 +76,7 @@ namespace MoveThisHere.Multiplayer
 			key ??= string.Empty;
 			foreach (var candidate in all)
 			{
-				if (candidate == null) continue;
+				if (candidate == null || candidate.Removing) continue;
 				if (Grid.PosToCell(candidate) != cell) continue;
 
 				cellHasPoint = true;
@@ -90,7 +90,7 @@ namespace MoveThisHere.Multiplayer
 
 		private static void SendState(HaulingPoint point, HaulingPointStatePacket packet)
 		{
-			if (point == null) return;
+			if (point == null || point.Removing) return;
 
 			packet.Cell = Grid.PosToCell(point);
 			packet.Key = NameOf(point);
@@ -154,16 +154,18 @@ namespace MoveThisHere.Multiplayer
 
 		public static void RequestRename(HaulingPoint point, string name)
 		{
+			var role = MP.Role;
+			if (role == SessionRole.Solo || point.Removing) return;
 			var packet = new HaulingPointRenamePacket
 			{
 				Cell = Grid.PosToCell(point),
 				Key = NameOf(point),
 				Name = name ?? string.Empty,
-				Request = MP.Role != SessionRole.Host
+				Request = true
 			};
 			try
 			{
-				if (packet.Request) PacketSenderAPI.SendToHost(packet, PacketSendMode.Reliable);
+				if (role == SessionRole.Client) PacketSenderAPI.SendToHost(packet, PacketSendMode.Reliable);
 				else ApplyRename(packet);
 			}
 			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] RequestRename failed: " + e); }
@@ -171,7 +173,8 @@ namespace MoveThisHere.Multiplayer
 
 		public static void ApplyRename(HaulingPointRenamePacket packet)
 		{
-			if (MP.Role == SessionRole.Solo || (packet.Request && MP.Role != SessionRole.Host) || packet.Key == packet.Name) return;
+			var role = MP.Role;
+			if (role == SessionRole.Solo || packet.Request != (role == SessionRole.Host) || packet.Key == packet.Name) return;
 
 			var point = Find(packet.Cell, packet.Key, out _, out _);
 			if (point == null) return;
@@ -181,7 +184,8 @@ namespace MoveThisHere.Multiplayer
 			if (named == null) return;
 
 			HaulingPointRenamePatch.SetLocalName(named, packet.Name);
-			if (MP.Role == SessionRole.Host)
+			ResetAddress(point);
+			if (role == SessionRole.Host)
 			{
 				packet.Request = false;
 				PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable);
@@ -191,7 +195,7 @@ namespace MoveThisHere.Multiplayer
 		/// <summary>Client: ask the host what this marker holds right now.</summary>
 		public static void RequestStorage(HaulingPoint point)
 		{
-			if (!MP.InSession || MP.Role != SessionRole.Client || point == null) return;
+			if (!MP.InSession || MP.Role != SessionRole.Client || point == null || point.Removing) return;
 
 			var packet = new HaulingPointStoragePacket
 			{
@@ -208,7 +212,7 @@ namespace MoveThisHere.Multiplayer
 		/// <summary>Host: broadcast the contents of one marker (the whole set, not one item).</summary>
 		public static void SendStorage(HaulingPoint point)
 		{
-			if (!MP.InSession || MP.Role != SessionRole.Host || point == null) return;
+			if (!MP.InSession || MP.Role != SessionRole.Host || point == null || point.Removing) return;
 
 			var packet = new HaulingPointStoragePacket
 			{
@@ -227,7 +231,7 @@ namespace MoveThisHere.Multiplayer
 		{
 			if (!MP.InSession) return;
 
-			var point = FindForStorage(packet.Cell, packet.Key);
+			var point = Find(packet.Cell, packet.Key, out _, out _);
 			if (point == null) return;
 
 			if (packet.Request)
@@ -263,30 +267,18 @@ namespace MoveThisHere.Multiplayer
 			foreach (var key in stale) ConfirmedStorage.Remove(key);
 		}
 
-		/// <summary>
-		/// Cell + name, falling back to the only marker on the cell: default names are
-		/// assigned locally, so a fresh client can still disagree with the host about a
-		/// stacked marker's name. An ambiguous stack requires the names to match.
-		/// </summary>
-		private static HaulingPoint FindForStorage(int cell, string key)
+		/// <summary>A spawn or rename can reuse a key before the next poll or cooldown expiry.</summary>
+		internal static void ResetAddress(HaulingPoint point)
 		{
-			var point = Find(cell, key, out bool cellHasPoint, out _);
-			if (point != null || !cellHasPoint) return point;
-
-			HaulingPoint single = null;
-			foreach (var candidate in UnityEngine.Object.FindObjectsOfType<HaulingPoint>())
-			{
-				if (candidate == null || Grid.PosToCell(candidate) != cell) continue;
-				if (single != null) return null;
-				single = candidate;
-			}
-			return single;
+			var address = (Grid.PosToCell(point), NameOf(point));
+			LastRequestAt.Remove(address);
+			ConfirmedStorage.Remove(address);
 		}
 
 		/// <summary>Client side: ask the host to remove it, do nothing locally yet.</summary>
 		public static void RequestDespawn(HaulingPoint point)
 		{
-			if (!MP.InSession || point == null) return;
+			if (!MP.InSession || point == null || point.Removing) return;
 
 			int cell = Grid.PosToCell(point);
 			string key = NameOf(point);
@@ -365,6 +357,7 @@ namespace MoveThisHere.Multiplayer
 				return;
 			}
 
+			if (MP.Role != SessionRole.Client) return;
 			var point = Find(packet.Cell, packet.Key, out _, out _);
 
 			// The removal packet also carries what the host dropped. Adopt those

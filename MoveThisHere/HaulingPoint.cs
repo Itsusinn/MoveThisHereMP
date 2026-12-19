@@ -137,51 +137,21 @@ namespace MoveThisHere
             RefreshForbiddenTags();
             filteredStorage.FilterChanged();
 
-			AssignUniqueName();
+            HaulingPointNames.AssignOnSpawn(this, BaseName, loadedFromSave);
         }
-		
-		private static readonly string BaseName = UI.StripLinkFormatting(STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.NAME);
 
-		private void AssignUniqueName()
-		{
-			var userNamed = GetComponent<UserNameable>();
-			if (userNamed == null) return;
+        private static readonly string BaseName = UI.StripLinkFormatting(STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.NAME);
 
-			string saved = userNamed.savedName;
-			bool shouldNumber = string.IsNullOrEmpty(saved) || saved == BaseName;
-			if (!shouldNumber) return;
+        // The host can load a save before starting a session. Even an exact
+        // copy of the localized building title can be a saved player name.
+        private bool loadedFromSave;
 
-			int maxIndex = 0;
-			int cell = Grid.PosToCell(this);
+        [System.Runtime.Serialization.OnDeserialized]
+        private void OnDeserialized() => loadedFromSave = true;
 
-			var all = UnityEngine.Object.FindObjectsOfType<HaulingPoint>();
-			foreach (var other in all)
-			{
-				if (other == null) continue;
-				if (other == this) continue;
-				if (Grid.PosToCell(other) != cell) continue;
+        // DeleteObject defers destruction until the end of the frame.
+        internal bool Removing { get; set; }
 
-				var otherNamed = other.GetComponent<UserNameable>();
-				if (otherNamed == null) continue;
-
-				int idx = ExtractIndex(otherNamed.savedName);
-				if (idx > maxIndex) maxIndex = idx;
-			}
-
-			HaulingPointRenamePatch.SetLocalName(userNamed, $"{BaseName} #{maxIndex + 1}");
-		}
-
-		private static int ExtractIndex(string name)
-		{
-			if (string.IsNullOrEmpty(name)) return 0;
-			if (!name.StartsWith(BaseName)) return 0;
-
-			string suffix = name.Substring(BaseName.Length).Trim();
-			if (suffix.StartsWith("#")) suffix = suffix.Substring(1).Trim();
-
-			if (int.TryParse(suffix, out int n)) return n;
-			return 0;
-		}		
         // internal, not private: Dev/DevHarness.cs presses the same user-menu
         // buttons a player clicks, so scripted tests exercise the real handler.
         internal void OnChangeAllowManualPumpingStationFetching()

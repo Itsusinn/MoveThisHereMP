@@ -28,7 +28,7 @@ When ONI Together is installed, host and clients stay in sync for:
 - removal and Auto-Drop self-destruct,
 - capacity slider and all three user-menu toggles (**Auto-Bottle**, **Auto-Drop**, **Auto-Spill**),
 - stored contents, storage filter, and fill meter,
-- custom Hauling Point names.
+- default and custom Hauling Point names. New multiplayer markers use `HaulingPoint #1`, `HaulingPoint #2`, etc. in every language. Single-player names remain localized.
 
 All players must run the same versions of **ONI Together** and **MoveThisHere**. See [Multiplayer design](#multiplayer-design) for architecture details, sync coverage, known limitations, and the [in-game test plan](#in-game-test-plan).
 
@@ -203,7 +203,7 @@ all clients: adopt the host's dropped items by NetId, then DeleteObject (no loca
 - `DropAll` does not call `Pickupable.OnSpawn`, so ONI Together never announces these items. `HaulingPointDespawnPacket` carries the pickupables lying on the cell *after* the drop (prefab, mass, temperature, NetId); a client adopts the object it already has under that NetId or recreates it, then deletes the marker. This also covers a drop that merged into an existing stack on the cell.
 - `Sim1000ms` self-destruct (Auto-Drop) only runs on the host while in a session.
 - A removal request for a cell with no hauling points on the host triggers a despawn broadcast to clean up the matching client copy.
-- Two markers can share a cell, and with it the `MovePlacer` layer slot and the NetId, so ONI Together's own cell + layer `DeconstructCompletePacket` cannot say which one went away: it removed the survivor (reproduced 2026-12-07). `Multiplayer/UpstreamDeconstructPatch.cs` therefore announces every host-side marker clean-up by cell + name and makes clients skip that upstream packet whenever the layer holds a hauling point. Every other building keeps ONI Together's normal deconstruct path.
+- Two markers can share a cell, the `MovePlacer` layer slot and the NetId. ONI Together's cell + layer `DeconstructCompletePacket` once removed the survivor (reproduced 2026-12-07). Clients skip that packet whenever the layer holds a hauling point. `Multiplayer/UpstreamDeconstructPatch.cs` announces host-side clean-up by cell + name for removals outside the mod's own removal path. Explicit removal marks the point as leaving before Unity destroys it, so its deferred clean-up cannot send a second despawn for a replacement with the same name.
 
 #### 3. Settings
 
@@ -219,7 +219,11 @@ Copy settings goes through the same whole-set write and then notifies the networ
 
 #### 4. Names
 
-Peers assign default numbered names locally. Player renames go through the host via `HaulingPointRenamePacket`, addressed by cell and previous name. ONI Together's generic rename packet uses a network ID shared by hauling points on the same cell, so MoveThisHere handles hauling-point renames itself and rejects duplicate names on that cell.
+In a session, each peer gives a new marker the prefab ID and the first free positive number on that cell, starting at `HaulingPoint #1`. Only exact names reserve a number. A custom name of `HaulingPoint #1` reserves 1, while `搬运点 #1` and `Hauling Point #1` remain separate names. Loading preserves nonempty saved names verbatim. Single player keeps the localized title and its original numbering rule.
+
+Player renames go through the host via `HaulingPointRenamePacket`, addressed by cell and previous name. The host rejects a name already in use on that cell. Settings, contents, renames and removal all require a unique exact match, even for a single marker. Spawning or renaming clears any removal cooldown and storage confirmation inherited from an earlier use of that address.
+
+ONI Together 0.8.2 sends a `UserNameableChangePacket` from the `UserNameable.SetName` postfix. Stacked markers share its NetId. During a marker's `SetName` call, `HaulingPointRenamePatch` filters only that exact packet type with the matching NetId and requested name at `PacketSender.SendToAllOtherPeers(IPacket)`. Ordinary buildings keep their rename sync. If a required hook is unavailable, installation logs a warning and leaves renames to ONI Together.
 
 #### 5. Stored contents
 
@@ -238,7 +242,8 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | State machine | States and transitions | Owner |
 |---|---|---|
 | Session role | `Solo` (no session), `Host`, `Client`, read through `MP.Role` | `Multiplayer/SessionRole.cs`, `Multiplayer/MP.cs` |
-| Marker removal | Solo and host: Alive → Removed (drop, snapshot the cell, then delete; the host broadcasts both). Client: Alive → Requested (one request per marker per second) → Removed when the host's broadcast arrives | `DeconstructableHaulingPoint.OnDeconstruct`, `HaulingPointNet.RequestDespawn` / `ApplyDespawn` |
+| Marker removal | Solo drops and deletes. Host drops, marks the point as removing, schedules deletion and broadcasts the drop. Client requests once per second until the broadcast. Removing markers leave the address pool before deferred destruction. | `DeconstructableHaulingPoint.OnDeconstruct`, `HaulingPointNet.RequestDespawn` / `ApplyDespawn` |
+| Marker naming | Spawn with a saved name or assign a free name. Player rename → host checks uniqueness → peers apply confirmation. Each thread tracks the innermost `SetName` through its finalizer. | `HaulingPointNames`, `HaulingPointRenamePatch`, `HaulingPointNet.ApplyRename` |
 | Settings edit | Idle → Pending (captured at edit time, 0.2 s debounce) → committed by the host or sent to it | `HaulingPointNet.PendingState` |
 | Settings values | A whole settings set is written only by `HaulingPoint.ApplySettings`, which clamps capacity to the slider range and derives the Auto-Bottle fetch filter | `HaulingPoint.cs` |
 | Stored contents | Unconfirmed → Confirmed: a client asks for a marker's contents until the host answers; the host broadcasts again on every store/remove | `Multiplayer/StorageSync.cs`, `HaulingPointNet.ApplyStorage` |
@@ -258,11 +263,11 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Stored contents | `HaulingPointStoragePacket` (this mod, host-authoritative, cell + name; broadcast on every store/remove and answered on request) |
 | Fill meter | Drawn from the synced contents, so it matches on every peer |
 | Storage filter | ONI Together `TreeFilterable` tag sync → `BuildingConfigPacket` → `StorageFilterHandler` |
-| Rename (`UserNameable`) | Host-confirmed `HaulingPointRenamePacket`, addressed by cell and previous name |
+| Names (`UserNameable`) | Language-independent multiplayer defaults and host-confirmed `HaulingPointRenamePacket` by cell and previous name |
 
 ### Known limitations
 
-1. **Stacked hauling points on one cell** are addressed by cell + `UserNameable` name for settings and removal, so operations require a unique matching name on the receiving peer. If a rename is still syncing, retry once names agree on all peers. If an older save contains duplicate names on one cell, give those markers distinct names in single player before hosting.
+1. **Names must agree exactly.** Numbering assumes peers see the same live names when placing a marker. Wait for pending renames or removals to sync before reusing a name. A late packet for an identical cell and name cannot distinguish a replacement from its predecessor. Existing mismatches are never translated or guessed. Rejoin from the host's save if names diverge. Resolve duplicate names on a cell in single player before hosting.
 2. **Matching mod versions required:** All peers must run the same versions of ONI Together and MoveThisHere, per ONI Together's protocol and mod validation.
 3. **Blueprint settings are not synced:** settings applied by the Blueprints mod are set on each peer that runs the blueprint, but not sent over the network, because stacked markers may not have matching names yet. Adjust the marker afterwards (or use copy settings) to sync them.
 4. **Unknown session role:** if ONI Together reports neither host nor client (API drift), the peer is treated as a client and one `[MoveThisHere/MP]` warning is logged. On a host this disables Auto-Drop and removal for that session.
@@ -274,6 +279,8 @@ Each state machine has one owner; change it there rather than re-deriving its st
 
 Run with a host and one or two clients (two or three machines):
 
+- [ ] **Stage 7, mixed languages.** Check both logs for the rename filter installation. With English and Chinese peers, place stacked markers from both sides. Compare `hp list` and `hp dump`, edit settings and contents, rename each way, reject duplicates, remove and rebuild immediately. Verify the sibling stays unchanged and a normal building still syncs its name.
+- [ ] **Stage 7, saved names.** Load and rejoin with localized names, a custom name equal to the building title and a custom `HaulingPoint #1`. Verify all survive, new numbers skip occupied names, and solo placements still use the local language.
 - [x] Host places a hauling point → every client sees a finished marker, not a ghost. (Verified 2026-12-07, host + 1 client on the `夹层` save: markers at cells 144496 and 144488 appeared on the client with the same name and NetId.)
 - [ ] **Client A places one in a 3-player session → host and client B both see it.**
 - [x] **Place a hauling point on a cell already occupied by a vanilla building → it appears on every peer (the case ONI Together's validation rejects).** (Verified 2026-12-07: built on a Ladder cell, 144488; both peers list the marker and the Ladder's `dump` record is unchanged.)

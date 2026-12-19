@@ -3,6 +3,7 @@ using MoveThisHere.Dev;
 using MoveThisHere.Multiplayer;
 using ONI_Together_API.Networking;
 using ONI_Together.Networking.Packets.Tools.Build;
+using ONI_Together.Networking.Packets.World.Buildings;
 using ONI_Together.Networking.Packets.Architecture;
 using HarmonyLib;
 
@@ -22,6 +23,12 @@ Run("Duplicate incoming vanilla build orders are skipped", DuplicateVanillaPacke
 Run("A solid cell is rejected locally and on the receiving peer", SolidCellBuild);
 Run("Local and remote markers both use Vacuum", PlacementMaterial);
 Run("Native instant build uses the same material and temperature", InstantPlacementMaterial);
+Run("Rename hooks select only SetName and the upstream IPacket sender", InstallRenameHooks);
+Run("Cross-language stacks agree across spawn orders and saved names", CrossLanguageNames);
+Run("Single player keeps localized numbering and saved titles", SoloNames);
+Run("Rebuilding before cleanup reuses a clean address", ReusedAddress);
+Run("Rename sends are isolated through nested calls and exceptions", ScopedRenames);
+Run("A lone marker rejects stale names including storage snapshots", StaleSingleName);
 Run("Stale marker name never updates or removes another marker", StaleName);
 Run("Stacked markers require a unique exact name for updates and removal", MatchStackedMarkers);
 Run("A rename changes the same stacked marker on host and client", RenameStackedMarker);
@@ -349,6 +356,155 @@ static void VanillaReplacement()
     Equal(false, BuildPacketPatch.Prefix(packet), "Already queued replacement");
 }
 
+static void InstallRenameHooks()
+{
+    var harmony = new Harmony();
+    HaulingPointRenamePatch.Apply(harmony);
+    Equal(2, harmony.Patches.Count, "Only SetName and sender are patched");
+    var sender = typeof(ONI_Together.Networking.PacketSender).GetMethod("SendToAllOtherPeers", [typeof(IPacket)]);
+    var set = typeof(UserNameable).GetMethod("SetName", [typeof(string)]);
+    Equal(typeof(HaulingPointRenamePatch).GetMethod(nameof(HaulingPointRenamePatch.BeforeSend)),
+        harmony.Patches[sender].Prefix, "Exact sender overload");
+    Equal(typeof(HaulingPointRenamePatch).GetMethod(nameof(HaulingPointRenamePatch.BeforeSetName)),
+        harmony.Patches[set].Prefix, "SetName prefix");
+    Equal(typeof(HaulingPointRenamePatch).GetMethod(nameof(HaulingPointRenamePatch.Finalizer)),
+        harmony.Patches[set].Finalizer, "SetName finalizer");
+}
+
+static void CrossLanguageNames()
+{
+    UserNameable.GenericSends.Clear();
+    PacketSenderAPI.Pending.Clear();
+    foreach (var (peer, title) in new[] { (1UL, "Hauling Point"), (2UL, "搬运点") })
+    {
+        string[] saved = ["搬运点 #1", "Hauling Point #2", "HaulingPoint #1", "HaulingPoint #3",
+            "HaulingPoint #2147483647", "HaulingPoint #02", "haulingpoint #2", "搬运点", "Hauling Point"];
+        var old = saved.Select(name => new HaulingPoint(6, name)).ToArray();
+        var first = new HaulingPoint(6, "") { isSpawned = false };
+        var second = new HaulingPoint(6, null);
+        MP.UsePeer(peer, [.. old, new HaulingPoint(5, "HaulingPoint #2"), first, second]);
+        foreach (var point in old)
+        {
+            HaulingPointNames.AssignOnSpawn(point, title, true);
+            point.GetComponent<UserNameable>().SetName(HaulingPointNet.NameOf(point));
+        }
+        Equal(true, saved.SequenceEqual(old.Select(HaulingPointNet.NameOf)), "Saved names are opaque");
+
+        // UserNameable.OnSpawn runs before the marker on one side and after it on the other.
+        var named = first.GetComponent<UserNameable>();
+        if (peer == 1) named.SetName(title);
+        first.isSpawned = true;
+        HaulingPointNames.AssignOnSpawn(first, title, false);
+        if (peer == 2) named.SetName(named.savedName);
+        HaulingPointNames.AssignOnSpawn(second, title, false);
+        Equal(("HaulingPoint #2", "HaulingPoint #4"),
+            (named.savedName, HaulingPointNet.NameOf(second)), "First free exact names on this cell");
+        HaulingPointNames.AssignOnSpawn(first, title, true);
+        Equal("HaulingPoint #2", named.savedName, "Reload preserves the assigned name");
+    }
+    Equal(0, PacketSenderAPI.Pending.Count, "No rename requests during spawn or load");
+    Equal(0, UserNameable.GenericSends.Count, "No generic rename packets during spawn or load");
+}
+
+static void SoloNames()
+{
+    MP.InSession = false;
+    try
+    {
+        foreach (string title in new[] { "Hauling Point", "搬运点" })
+        {
+            var fresh = new HaulingPoint(4, title);
+            var saved = new HaulingPoint(4, title);
+            MP.UsePeer(1, fresh, saved, new HaulingPoint(4, title + " #7"));
+            HaulingPointNames.AssignOnSpawn(fresh, title, false);
+            HaulingPointNames.AssignOnSpawn(saved, title, true);
+            Equal(title + " #8", HaulingPointNet.NameOf(fresh), "Original localized maximum plus one");
+            Equal(title, HaulingPointNet.NameOf(saved), "Saved title before hosting");
+            fresh.GetComponent<UserNameable>().SetName("Solo");
+            Equal("Solo", HaulingPointNet.NameOf(fresh), "Solo rename is local");
+        }
+    }
+    finally { MP.InSession = true; }
+}
+
+static void ReusedAddress()
+{
+    const string key = "HaulingPoint #1";
+    var old = new HaulingPoint(8, key);
+    var fresh = new HaulingPoint(8, "");
+    MP.UsePeer(2, old, fresh);
+    PacketSenderAPI.Pending.Clear();
+    HaulingPointNet.ConfirmStorage(8, key);
+    HaulingPointNet.RequestDespawn(old);
+    old.Removing = true; // Unity still returns this object until the frame ends.
+    HaulingPointNames.AssignOnSpawn(fresh, "搬运点", false);
+    Equal(key, HaulingPointNet.NameOf(fresh), "Same name as on a peer that already destroyed the old marker");
+    Equal(false, HaulingPointNet.IsStorageConfirmed(8, key), "New marker must request contents");
+    HaulingPointNet.RequestDespawn(fresh);
+    Equal(2, PacketSenderAPI.Pending.Count, "New marker has no inherited cooldown");
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 8, Key = key, Capacity = 777, Sender = 1 });
+    Equal((100f, 777f), (old.Capacity, fresh.Capacity), "Only the live point is addressable");
+    PacketSenderAPI.Pending.Clear();
+    MP.UsePeer(1, old, fresh);
+    UpstreamDeconstructPatch.AnnounceRemoval(new BuildingComplete { gameObject = new("Vacuum", 293, old) });
+    Equal(0, PacketSenderAPI.Pending.Count, "Deferred cleanup cannot despawn the replacement");
+    UpstreamDeconstructPatch.AnnounceRemoval(new BuildingComplete { gameObject = new("Vacuum", 293, fresh) });
+    Equal(2, PacketSenderAPI.Pending.Count, "External deletion still reaches both clients");
+    PacketSenderAPI.Pending.Clear();
+}
+
+static void ScopedRenames()
+{
+    var point = new HaulingPoint(9, "Target");
+    var named = point.GetComponent<UserNameable>();
+    var normal = new UserNameable("Storage") { NetId = named.NetId };
+    var matching = new UserNameableChangePacket(named.NetId, "New");
+    MP.UsePeer(1, point);
+    UserNameable.GenericSends.Clear();
+    PacketSenderAPI.Pending.Clear();
+    named.OnSet = () =>
+    {
+        Equal(false, HaulingPointRenamePatch.BeforeSend(matching), "Marker packet");
+        Equal(true, HaulingPointRenamePatch.BeforeSend(new OtherRenamePacket(named.NetId, "New")), "Subclass");
+        Equal(true, HaulingPointRenamePatch.BeforeSend(new UserNameableChangePacket(1, "New")), "Other NetId");
+        Equal(true, HaulingPointRenamePatch.BeforeSend(new UserNameableChangePacket(named.NetId, "Other")), "Other name");
+        Equal(true, HaulingPointRenamePatch.BeforeSend(new HaulingPointRenamePacket()), "Mod packet");
+        Equal(true, HaulingPointRenamePatch.BeforeSend(new BuildPacket(9, false)), "Build packet");
+        normal.SetName("New");
+        normal.OnSet = () => throw new ApplicationException();
+        try { normal.SetName("New"); }
+        catch (ApplicationException) { }
+        Equal(false, HaulingPointRenamePatch.BeforeSend(matching), "Outer scope restored");
+        throw new ApplicationException();
+    };
+    try { HaulingPointRenamePatch.SetLocalName(named, "New"); }
+    catch (ApplicationException) { }
+    Equal(false, MP.Applying, "Applying restored after error");
+    Equal(true, HaulingPointRenamePatch.BeforeSend(matching), "Outside SetName");
+    Equal("New", UserNameable.GenericSends.Single(), "Ordinary nested rename passes");
+    Equal(0, PacketSenderAPI.Pending.Count, "Applying a name never echoes it");
+}
+
+static void StaleSingleName()
+{
+    var point = new HaulingPoint(6, "搬运点 #1");
+    const string stale = "Hauling Point #1";
+    point.StorageData.items.Add(new UnityEngine.GameObject("Water", 300, null));
+    MP.UsePeer(2, point);
+    HaulingPointNet.ApplyStorage(new HaulingPointStoragePacket { Cell = 6, Key = stale });
+    HaulingPointNet.ApplyRename(new HaulingPointRenamePacket { Cell = 6, Key = stale, Name = "Changed" });
+    HaulingPointNet.ApplyState(new HaulingPointStatePacket { Cell = 6, Key = stale, Capacity = 777 });
+    HaulingPointNet.ApplyDespawn(new HaulingPointDespawnPacket { Cell = 6, Key = stale });
+    Equal(("搬运点 #1", 100f, 1, 0), (HaulingPointNet.NameOf(point), point.Capacity,
+        point.StorageData.items.Count, point.Removal.Deletions), "No translation or single-marker fallback");
+    MP.UsePeer(1, point);
+    PacketSenderAPI.Pending.Clear();
+    HaulingPointNet.ApplyStorage(new HaulingPointStoragePacket { Cell = 6, Key = stale, Request = true });
+    HaulingPointNet.ApplyRename(new HaulingPointRenamePacket { Cell = 6, Key = "搬运点 #1", Name = "Changed" });
+    Equal("搬运点 #1", HaulingPointNet.NameOf(point), "Host ignores rename broadcasts");
+    Equal(0, PacketSenderAPI.Pending.Count, "No reply to stale request");
+}
+
 static void StaleName()
 {
     var other = new HaulingPoint(3, "Marker #1");
@@ -577,7 +733,8 @@ static void RenameStackedMarker()
     PacketSenderAPI.Pending.Clear();
 
     MP.UsePeer(2, clientNeighbor, clientTarget);
-    HaulingPointNet.RequestRename(clientTarget, "Renamed");
+    UserNameable.GenericSends.Clear();
+    clientTarget.GetComponent<UserNameable>().SetName("Renamed");
     Equal("Target", HaulingPointNet.NameOf(clientTarget), "Client name before host acknowledgement");
 
     var (recipient, packet) = PacketSenderAPI.Pending.Dequeue();
@@ -591,12 +748,22 @@ static void RenameStackedMarker()
     Equal("Renamed", HaulingPointNet.NameOf(clientTarget), "Client target name");
     Equal("Neighbor", HaulingPointNet.NameOf(hostNeighbor), "Host neighbor name");
     Equal("Neighbor", HaulingPointNet.NameOf(clientNeighbor), "Client neighbor name");
+    HaulingPointNet.ApplyStorage(new HaulingPointStoragePacket
+    {
+        Cell = 3, Key = "Renamed", Items = { new() { Prefab = "Water", Mass = 1, Temperature = 300 } }
+    });
+    Equal((1, 0), (clientTarget.StorageData.items.Count, clientNeighbor.StorageData.items.Count),
+        "Only the renamed member receives the storage snapshot");
 
     PacketSenderAPI.Pending.Clear();
     MP.UsePeer(1, hostNeighbor, hostTarget);
-    HaulingPointNet.RequestRename(hostTarget, "Neighbor");
+    hostTarget.GetComponent<UserNameable>().SetName("Neighbor");
     Equal("Renamed", HaulingPointNet.NameOf(hostTarget), "Target name after collision");
     Equal(0, PacketSenderAPI.Pending.Count, "Rebroadcasts for a rejected rename");
+    hostTarget.GetComponent<UserNameable>().SetName("Host edit");
+    Equal(2, PacketSenderAPI.Pending.Count, "One host rename delivered to both clients");
+    Equal(0, UserNameable.GenericSends.Count, "No generic sends for requests, echoes or rejections");
+    PacketSenderAPI.Pending.Clear();
 }
 
 static void ConcurrentSettings()
@@ -692,6 +859,7 @@ static void Equal<T>(T expected, T actual, string field)
 }
 
 sealed class OtherBuildPacket(int cell) : BuildPacket(cell, false);
+sealed class OtherRenamePacket(int id, string name) : UserNameableChangePacket(id, name);
 
 sealed class SettingsPeers
 {

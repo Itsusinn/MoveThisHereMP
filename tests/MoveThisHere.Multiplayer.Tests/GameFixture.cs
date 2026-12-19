@@ -9,6 +9,10 @@ using UnityEngine;
 namespace UnityEngine
 {
     public class Component { }
+    public class MonoBehaviour : Component
+    {
+        public int NetId;
+    }
 
     public static class Object
     {
@@ -71,7 +75,17 @@ public sealed class Building : UnityEngine.Component
 }
 
 public sealed class Constructable : UnityEngine.Component { }
-public sealed class BuildingComplete : UnityEngine.Component { }
+public sealed class BuildingComplete : UnityEngine.Component
+{
+    public GameObject gameObject;
+    public T GetComponent<T>() where T : class => gameObject.GetComponent<T>();
+}
+
+public sealed class Game
+{
+    public static readonly Game Instance = new();
+    public static bool IsQuitting() => false;
+}
 
 public sealed class Storage
 {
@@ -126,6 +140,7 @@ public static class Grid
     public static readonly GameObject[,] Objects = new GameObject[Solid.Length, (int)ObjectLayer.NumLayers];
     public static bool IsValidCell(int cell) => cell >= 0 && cell < Solid.Length;
     public static int PosToCell(HaulingPoint point) => point.Cell;
+    public static int PosToCell(GameObject go) => go.GetComponent<HaulingPoint>().Cell;
     public static int PosToCell(Vector3 position) => position.Cell;
     public static Vector3 CellToPosCCC(int cell, SceneLayer layer) => default;
 }
@@ -188,11 +203,32 @@ public sealed class GameClock
     public float GetTime() => 0f;
 }
 
-public sealed class UserNameable(string name)
+public sealed class UserNameable(string name) : MonoBehaviour
 {
     public string savedName = name;
-    public T GetComponent<T>() where T : class => null;
-    public void SetName(string newName) => savedName = newName;
+    public HaulingPoint Point;
+    public Action OnSet;
+    public static readonly List<string> GenericSends = [];
+    public T GetComponent<T>() where T : class => Point as T;
+
+    public void SetName(string newName)
+    {
+        HaulingPointRenamePatch.Rename state = null;
+        try
+        {
+            if (HaulingPointRenamePatch.BeforeSetName(this, newName, out state))
+            {
+                savedName = newName;
+                OnSet?.Invoke();
+            }
+
+            // Harmony still runs the upstream postfix when a prefix skipped SetName.
+            if (MP.InSession && HaulingPointRenamePatch.BeforeSend(
+                new ONI_Together.Networking.Packets.World.Buildings.UserNameableChangePacket(NetId, newName)))
+                GenericSends.Add(newName);
+        }
+        finally { HaulingPointRenamePatch.Finalizer(state); }
+    }
 }
 
 public sealed class KSelectable;
@@ -219,13 +255,19 @@ namespace MoveThisHere
 
     public sealed class HaulingPoint(int cell, string name, float capacity = 100f)
     {
-        private readonly UserNameable userNameable = new(name);
+        private UserNameable userNameable;
+        public bool isSpawned = true;
+        public bool Removing;
         public readonly DeconstructableHaulingPoint Removal = new();
         public readonly Storage StorageData = new();
         public int Cell = cell;
         public float Capacity = capacity;
 
-        public T GetComponent<T>() where T : class => (userNameable as T) ?? (Removal as T) ?? (StorageData as T);
+        public T GetComponent<T>() where T : class
+        {
+            userNameable ??= new UserNameable(name) { Point = this, NetId = Cell };
+            return (userNameable as T) ?? (Removal as T) ?? (StorageData as T);
+        }
 
         internal void WriteNetworkState(HaulingPointStatePacket packet) => packet.Capacity = Capacity;
 
@@ -263,10 +305,27 @@ namespace ONI_Together.Networking
 {
     public enum PacketSendMode { Reliable }
 
+    public static class Extensions
+    {
+        public static int GetNetId(this MonoBehaviour behaviour) => behaviour.NetId;
+    }
+
     public static class PacketSender
     {
         public static void SendToAllOtherPeers(object packet) => throw new NotSupportedException();
         public static void SendToAllOtherPeers(IPacket packet) => throw new NotSupportedException();
+    }
+}
+
+namespace ONI_Together.Networking.Packets.World.Buildings
+{
+    public class UserNameableChangePacket(int netId, string newName) : IPacket
+    {
+        public int NetId = netId;
+        public string NewName = newName;
+        public void OnDispatched() => throw new NotSupportedException();
+        public void Serialize(BinaryWriter writer) => throw new NotSupportedException();
+        public void Deserialize(BinaryReader reader) => throw new NotSupportedException();
     }
 }
 

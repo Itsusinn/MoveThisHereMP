@@ -104,14 +104,15 @@ namespace MoveThisHere
 
         private void LocalDeconstruct(bool dropContents)
         {
+            HaulingPoint haulingPoint = GetComponent<HaulingPoint>();
             if (dropContents)
             {
                 Storage storage = GetComponent<Storage>();
-                HaulingPoint haulingPoint = GetComponent<HaulingPoint>();
                 bool spill = haulingPoint != null && haulingPoint.willSpill;
                 if (storage != null) storage.DropAll(spill, spill); //drop liquids and gasses based on setting
             }
 
+            if (MP.InSession && haulingPoint != null) haulingPoint.Removing = true;
             base.gameObject.DeleteObject(); //goodbye
         }
 

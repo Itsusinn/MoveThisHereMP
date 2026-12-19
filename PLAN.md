@@ -14,11 +14,11 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 1. `DONE` 按类型拆分 `HaulingPoint.cs`，将 `DeconstructableHaulingPoint` 和 `FilteredStorageHaulingPoint` 移入各自的同名文件。
 2. `DONE` 隔离建造收发补丁，模拟回归覆盖拖动去重、普通建造与替换、搬运点同格堆叠和非目标消息放行（README *Placement*）。
-3. `TODO` 保持 `cell + name` 寻址，确保不同语言的玩家能定位同一搬运点。
+3. `DONE` 联机新点统一编号，保留存档原名。设置、存量、改名和拆除按 `cell + name` 精确匹配，隔离上游改名包（README *Names*）。
 4. `TODO` 让同格搬运点独立筛选物资。
 5. `TODO` 处理不同字段的并发编辑。
 6. `TODO` 按搬运点生命周期维护索引。
-7. `TODO` 运行双实例回归，核实 README 测试清单和 MEMORY 实测记录。
+7. `TODO` 运行双实例回归，核实 README 测试清单和 MEMORY 实测记录。复测中英文同格叠放、改名与重建、旧档重连、普通建筑改名和单机本地化（README *Stage 7*）。
 
 ### 建造补丁现状
 

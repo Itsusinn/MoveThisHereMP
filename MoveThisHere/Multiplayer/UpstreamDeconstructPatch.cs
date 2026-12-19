@@ -14,8 +14,8 @@ namespace MoveThisHere.Multiplayer
 	/// deleted both on the client and left the survivor only on the host.
 	///
 	/// Two patches make the pair consistent:
-	///  * host: every hauling-point clean-up is announced by cell + name, whichever
-	///    code path deleted it (mod removal, sandbox, ...);
+	///  * host: announce clean-up by cell + name for external removals (sandbox,
+	///    etc.). The marker's own removal path already sends its drop snapshot.
 	///  * client: ONI Together's cell + layer packet is skipped whenever the layer
 	///    holds a hauling point, because the cell + name packet is authoritative.
 	///
@@ -65,7 +65,9 @@ namespace MoveThisHere.Multiplayer
 			if (Game.Instance == null || Game.IsQuitting()) return;
 
 			var point = __instance.GetComponent<HaulingPoint>();
-			if (point == null) return;
+			// Explicit removal already sends the drop snapshot. A second, deferred
+			// despawn could delete a new marker that just reused the same name.
+			if (point == null || point.Removing) return;
 
 			int cell = Grid.PosToCell(__instance.gameObject);
 			if (!Grid.IsValidCell(cell)) return;

@@ -74,16 +74,7 @@ namespace MoveThisHere.Multiplayer
 				instantBuild = fields.Field<bool>("InstantBuild");
 				if (instantBuild.IsInitOnly) throw new MissingFieldException("BuildPacket", "writable InstantBuild");
 
-				// Shared.IPacket can be embedded in more than one assembly. Use the
-				// interface implemented by the actual BuildPacket, not the API's copy.
-				var packet = fields.PacketType.GetInterface("ONI_Together.Networking.Packets.Architecture.IPacket");
-				var sender = fields.PacketType.Assembly.GetType("ONI_Together.Networking.PacketSender");
-				var send = packet == null || sender == null ? null :
-					sender.GetMethod("SendToAllOtherPeers", BindingFlags.Public | BindingFlags.Static,
-						null, new[] { packet }, null);
-				if (send == null || send.IsGenericMethod || send.ReturnType != typeof(void)
-					|| send.GetParameters()[0].ParameterType != packet)
-					throw new MissingMethodException("PacketSender", "SendToAllOtherPeers(IPacket)");
+				var send = UpstreamPacketSender.Resolve(fields.PacketType);
 
 				const BindingFlags instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
 					| BindingFlags.DeclaredOnly | BindingFlags.ExactBinding;
