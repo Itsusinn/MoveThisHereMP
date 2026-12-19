@@ -16,7 +16,7 @@ The mod adds one temporary building, the **Hauling Point**, designed for fast, p
 - **Gram-level capacity:** Adjust maximum capacity down to 1 g (useful for liquid locks). Capacities below 0.1 kg may display as rounded values in ONI's UI, but duplicants still deliver the exact configured amount.
 - **User-menu toggles:**
   - **Auto-Bottle** — allow duplicants to draw from liquid and gas hand pumps. When off, both kinds are blocked, including for settings applied by copy settings or a blueprint.
-  - **Auto-Drop** — automatically remove the marker and drop its contents once full.
+  - **Auto-Drop** — remove the marker and drop its contents when stored mass reaches at least 99% of a positive capacity. The simulation checks once per second.
   - **Auto-Spill** — release liquids and gases directly into the world on removal instead of dropping bottles or canisters.
 - **Localization:** Includes English (`en.po`) and Chinese (`zh.po`) translations.
 
@@ -105,10 +105,13 @@ Harness commands (results are one line per command, so they can be asserted on):
 |---|---|
 | `hp status` | role, session, host/client, local id, paused/speed, cycle, marker count |
 | `hp list [cell]` | one line per marker: cell, name, capacity, stored mass, three toggles, NetId |
-| `hp dump [name]` | JSON snapshot of every marker (same fields plus stored items) to `<dir>\mth_<name>.json` |
+| `hp dump [name]` | JSON snapshot of every marker, including its material and stored items by prefab ID, to `<dir>\mth_<name>.json` |
 | `hp build <cell> [drag]` | places a hauling point through `BuildTool.TryBuild`, the path a click takes; `drag` continues the drag that the previous build started, so a repeated event on the same cell is rejected by the tool (as it is for a real drag) |
 | `hp vbuild <prefab> <cell> <element> [drag]` | places any building through `BuildTool.TryBuild`; `drag` continues the drag without re-activating the tool, for reproducing drag build packets |
 | `hp vcount <prefab> <cell>` | counts blueprints and completed buildings of that prefab on the cell (previews excluded) |
+| `hp vname <cell> [new]` | reads or sets the name of a regular building on the Building layer |
+| `hp vfilter <cell> [add\|remove <tag>\|clear]` | reads or edits a regular building's material filter |
+| `hp panel` | reads the active hauling point slider and numeric input directly from the side screen |
 | `hp cap <cell> <name\|-> <kg>` | sets the capacity slider to an exact value |
 | `hp toggle <cell> <name\|-> bottle\|drop\|spill <0\|1>` | presses the matching user-menu button |
 | `hp rename <cell> <name> <new>` | renames through `UserNameable.SetName` (a client asks the host) |
@@ -188,7 +191,7 @@ A hauling point must put a new marker on the target layer. A fresh click can the
 
 ONI Together wraps a client's placement in `HostBroadcastPacket`. The host dispatches it locally and relays it to the other clients. `OnAllModsLoaded` installs the send and receive hooks by signature. An unavailable hook logs a warning and leaves that path to ONI Together.
 
-The automated suite checks hook selection and runs the production handlers with simulated tools, packets and grid objects. The revised hooks still need a two-instance game run. Earlier dated results below cover the builds tested on those dates.
+The automated suite checks hook selection and runs the production handlers with simulated tools, packets and grid objects. The in-game test plan records the separate LAN checks for placement and replacement.
 
 #### 2. Removal
 
@@ -201,7 +204,7 @@ all clients: adopt the host's dropped items by NetId, then DeleteObject (no loca
 ```
 
 - Only the host calls `Storage.DropAll`, so dropped items spawn once.
-- `DropAll` does not call `Pickupable.OnSpawn`, so ONI Together never announces these items. `HaulingPointDespawnPacket` carries the pickupables lying on the cell *after* the drop (prefab, mass, temperature, NetId); a client adopts the object it already has under that NetId or recreates it, then deletes the marker. This also covers a drop that merged into an existing stack on the cell.
+- `DropAll` does not call `Pickupable.OnSpawn`, so ONI Together never announces these items. `HaulingPointDespawnPacket` carries new or changed stacks on the cell after the drop (prefab, mass, temperature, NetId). A client adopts the object it already has under that NetId or recreates it, then deletes the marker. This also covers a drop that merged into an existing stack on the cell.
 - `Sim1000ms` self-destruct (Auto-Drop) only runs on the host while in a session.
 - A removal request for a cell with no hauling points on the host triggers a despawn broadcast to clean up the matching client copy.
 - Two markers can share a cell, the `MovePlacer` layer slot and the NetId. ONI Together's cell + layer `DeconstructCompletePacket` once removed the survivor (reproduced 2026-12-07). Clients skip that packet whenever the layer holds a hauling point. `Multiplayer/UpstreamDeconstructPatch.cs` announces host-side clean-up by cell + name for removals outside the mod's own removal path. Explicit removal marks the point as leaving before Unity destroys it, so its deferred clean-up cannot send a second despawn for a replacement with the same name.
@@ -297,36 +300,43 @@ Each state machine has one owner; change it there rather than re-deriving its st
 
 ### In-game test plan
 
-Run with a host and one or two clients (two or three machines):
+Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below cover one Chinese host and one English client unless stated otherwise. Earlier checks apply to the builds tested on their dates.
 
-- [ ] **Stage 7, mixed languages.** Check both logs for the rename filter installation. With English and Chinese peers, place stacked markers from both sides. Compare `hp list` and `hp dump`, edit settings and contents, rename each way, reject duplicates, remove and rebuild immediately. Verify the sibling stays unchanged and a normal building still syncs its name.
-- [ ] **Stage 7, saved names.** Load and rejoin with localized names, a custom name equal to the building title and a custom `HaulingPoint #1`. Verify all survive, new numbers skip occupied names, and solo placements still use the local language.
-- [ ] **Stage 7, marker index.** Load a save with stacked markers before hosting. Include an unnamed marker alongside saved numbered names. Compare the independent `hp list` and `hp dump` scene scans with which markers actually receive edits and catch up on each client. Rename, remove and immediately rebuild on the same cell, then rejoin. Return to the menu and load a different save that reuses the address. Verify numbering, contents and filters reflect only the current save.
-- [ ] **Stage 7, stacked material filters.** Check each log for `TreeFilterable / PacketSender.SendToHost + SendToAllClients filter sync installed`. Stack A and B. Run `hp filter <cell> A add SandStone` on a client and `hp filter <cell> B add Water` on the host. Read both with `hp filter <cell> <name>` on the host, author and another client. Rename A, remove a tag, select a category and clear it. Check B remains unchanged, the open panel updates and `hp tags` still follows Auto-Bottle independently.
-- [ ] **Stage 7, filter persistence and compatibility.** Save with distinct filters, reload, edit while a client is away and compare accepted tags after rejoin. Verify copy settings, ordinary storage bin sync in both directions and solo filter edits.
-- [ ] **Stage 7, concurrent settings.** Open the same stacked marker on both peers. Within 0.2 s, use `hp cap` on one peer and `hp toggle` on the other. Reverse the order and exercise all three toggles. Compare `hp dump`, `hp tags` and the open panels on host, author and another client. Check that the sibling and accepted materials stay unchanged.
-- [ ] **Stage 7, overlapping edits.** Change capacity on both peers, then toggle another field on the author after the first broadcast but before its pending edit flushes. Check the last capacity processed by the host and the toggle survive together. Verify `hp copy` still replaces all four settings.
-- [x] Host places a hauling point → every client sees a finished marker, not a ghost. (Verified 2026-12-07, host + 1 client on the `夹层` save: markers at cells 144496 and 144488 appeared on the client with the same name and NetId.)
-- [ ] **Client A places one in a 3-player session → host and client B both see it.**
-- [x] **Place a hauling point on a cell already occupied by a vanilla building → it appears on every peer (the case ONI Together's validation rejects).** (Verified 2026-12-07: built on a Ladder cell, 144488; both peers list the marker and the Ladder's `dump` record is unchanged.)
-- [x] Drag a row of markers, including repeated drag events on the same cell without rotating → all peers agree on the marker count and material. (Verified 2026-12-07: the client dragged 146397–146401 with a repeated `hp build 146398 drag`; five markers with identical cells and NetIds on both peers, the repeat added none.)
-- [ ] **Drag (or script repeated `TryBuild` calls on one cell) a vanilla building such as a Tile with extra events on the same cell → the other peer has one blueprint per cell, not stacked copies.** (Run `hp vbuild <prefab> <cell> <element>` and then `hp vbuild <prefab> <cell> <element> drag`; check `hp vcount <prefab> <cell>` on both peers.)
-- [x] Place one on a solid tile → rejected everywhere. (Verified 2026-12-07: cell 143856 is `SandStone`, `solid=true`; rejected on host and client, no marker on either.)
-- [x] Client moves the capacity slider → host and client show the same value. (Verified 2026-12-07: 425 → 9480 kg from the host, 3936 kg from the client.)
-- [x] **With the client's panel open, change the capacity on the host → the client's slider and number field update without reopening the panel.** (Verified 2026-12-07, both directions.)
-- [x] Client toggles Auto-Drop / Auto-Spill / Auto-Bottle → host matches. (Verified 2026-12-07: Auto-Drop and both toggles reached the host; with Auto-Bottle off the marker's fetch filter became `LiquidSource,GasSource` and with it on it was empty. Dupe-level delivery was not observed, only the filter it depends on.)
-- [x] Remove a marker holding 100 kg of liquid with Auto-Spill off → the liquid is dropped as one item; with Auto-Spill on → it is released into the world. (Verified 2026-12-07: off left `Water/100` at cell 144496 on both peers; on spread the water over cells 144494–144501 on both peers, same appearance, no item.)
-- [x] Client clicks Remove → disappears on both, items drop once. (Verified 2026-12-07: marker gone on both; the drop count was not exercised because the removed markers were empty.)
-- [x] Remove a marker holding an item that was hauled in from another cell → both peers show the same drop, with no ghost at the old cell. (Verified 2026-12-08 before and after the 2.2.0 fix: before, the client's copy had a different NetId and the old ground copy stayed; after, the client adopts the host's NetId, and a 100 kg water drop with Auto-Spill off matched on both peers. See MEMORY §3.12–§3.13.)
-- [ ] Client removes two markers stacked on one cell within a second → both disappear everywhere, items drop once each.
-- [x] Copy settings or apply a blueprint from a marker with Auto-Bottle off → duplicants skip both liquid and gas hand pumps. In a session, copied settings match on every peer. (Verified 2026-12-07: copy settings copied cap/drop/spill/bottle from `Src` to `Dst` and the client showed the same values. Blueprint settings are still not synced by design — known limitation 3 — and the Blueprints mod is not installed on this machine.)
-- [x] Rename one of two markers on the same cell, then change its capacity and remove it → the other marker keeps its settings and remains on every peer. (Verified 2026-12-07: `StackA`/`StackB` on cell 144496, capacities 1234 and 5678 kg set from opposite peers; renaming one to the other's name was rejected on both peers; removing A left B with 5678 kg on both. This test found and fixed a desync that deleted the survivor — see *Removal* above.)
-- [x] Move the same marker's slider on host and client within 0.2 seconds → every peer converges on the same value. (Verified 2026-12-07: host and client edits 47 ms apart; both converged on the client's 8100 kg.)
-- [x] Host fills a marker with Auto-Drop on → disappears on both when full. (Verified 2026-12-07: client enabled Auto-Drop, host stored 9000 kg in an 8100 kg marker → gone on both.)
-- [x] Save + reload on the host, client rejoins → settings survive. (Verified 2026-12-07: host saved during a client join; after killing both and loading the save, `Persist` kept 4321 kg / spill / bottle / 500 kg contents and `Added`/`P2Test` were still present with their names, capacities and contents, identical on both peers.)
-- [x] Client leaves, the host adds markers meanwhile, the client rejoins → the new markers appear. (Verified 2026-12-07: `Added` (146397) and `P2Test` (146400), created while one client was gone, appeared on the rejoined client with their settings and contents.)
-- [x] Host stores items in a marker → every client shows the same contents. (Verified 2026-12-07: 500 kg SandStone appeared on the client within a second; a fresh client got it on rejoin through the contents request; a solid and a liquid both synced.)
-- [x] Repeat with ONI Together **not** installed (single player) → no behaviour change, no log spam. (Verified 2026-12-07: ONI Together disabled in `mods.json`, so only 3 mods loaded and no `Loading MOD dll: ONI_Together.dll`; in a loaded save the harness reported `role=Solo session=False`, build / rename / capacity / toggles / fill / tags / copy / remove all worked, and the log had zero `[MoveThisHere/MP]` lines.)
+#### Stage 7 — placement and names
+
+- [x] Place from either peer, stack on an occupied cell and reject repeated drag events and solid tiles. (2026-12-19, `hp build`, scene scans and LAN dumps.)
+- [x] Drag ordinary tiles with repeated events and confirm one blueprint per cell. (2026-12-19, `hp vbuild` and `hp vcount` on both peers.)
+- [x] Queue a different material over an existing tile. (2026-12-19, both peers saw the original tile and the replacement blueprint.)
+- [ ] Keep the new tile on both peers after construction finishes. (2026-12-19, client lost the tile even with MoveThisHere disabled. See MEMORY §3.14.)
+- [x] Mixed languages use the same numbered names. Rename both ways, reject duplicates, remove and rebuild without changing the sibling. (2026-12-19, LAN patch logs, `hp list` and `hp dump`.)
+- [x] Preserve localized names, a name equal to the building title and a custom `HaulingPoint #1` on rejoin and reload. Skip reserved numbers on placement. (2026-12-19, LAN save transfer and fresh host.)
+- [x] Load stacked markers before hosting and compare independent scene scans with targeted edits, removal, rebuilding and catch-up. (2026-12-19, LAN reload and rejoin.)
+- [ ] Load an unnamed sibling alongside numbered markers, then return to the menu and load a different save reusing the address in the same process. Check numbering, contents and filters.
+
+#### Stage 7 — filters and settings
+
+- [x] Independently add, remove and clear material tags after renaming a stacked marker. Keep the sibling and Auto-Bottle source exclusions independent. (2026-12-19, filter hooks, `hp filter` and `hp tags` on both peers.)
+- [x] Restore distinct filters on reload and after edits while the client is away. (2026-12-19, LAN rejoin and fresh host.)
+- [x] Ordinary storage bin names and material edits still sync in both directions. (2026-12-19, `hp vname` and `hp vfilter`.)
+- [ ] Toggle a whole category and inspect the open filter tree on the other peer.
+- [x] Edit capacity and each of the three toggles from opposite peers within 0.2 seconds. Reverse direction and check settings, sibling and filters. (2026-12-19, open panels, timed harness results and dumps.)
+- [x] Change capacity while the other peer's panel is open. Its slider and input update without manually reopening it. (2026-12-19, `hp panel` in both directions.)
+- [x] Concurrent edits to the same capacity converge. (2026-12-07, simultaneous host and client edits within 0.2 seconds.)
+- [ ] Change capacity on both peers, then toggle another field after the first broadcast but before the author's pending edit flushes. Verify the last capacity processed by the host and the toggle survive together.
+- [x] Copy all four settings and accepted materials. (2026-12-19, client copy tool and both peers' readbacks.)
+- [x] Auto-Bottle updates the forbidden liquid and gas source tags. (2026-12-19, `hp tags` including solo copy.)
+- [ ] Observe duplicants skipping both liquid and gas hand pumps with Auto-Bottle off, including after copying settings.
+- [ ] With Blueprints installed, apply a blueprint and check local settings, source exclusions and actual pump use. See known limitation 3.
+- [ ] With a second simultaneous client, verify the first client's placements, independent filters, contents, concurrent settings and open panels on the host, author and observer.
+
+#### Removal, persistence and single player
+
+- [x] Client removes two stacked markers within a second. Both disappear and each item drops once. (2026-12-19, paired ground-item dumps including mass and NetId.)
+- [x] Auto-Drop keeps a marker at 98% and removes it on both peers at 99%. (2026-12-19, running simulation and host fills.)
+- [x] Auto-Spill off drops a liquid item, on releases it into the world. (2026-12-07, LAN world dumps.)
+- [x] Remove a marker holding an item hauled from elsewhere without leaving a ghost at the source. (2026-12-08, LAN item and NetId comparison, MEMORY §3.13.)
+- [x] Settings, new markers and stored contents survive a save, host restart and client rejoin. Client-local stores revert to the host's contents. (2026-12-19, LAN dumps and readbacks.)
+- [x] With ONI Together disabled, verify localized numbering, stacked placement, rename, capacity, toggles, filters, copy, fill and removal with no multiplayer log messages. (2026-12-19, Chinese solo run and English numbering check.)
 
 ## License
 

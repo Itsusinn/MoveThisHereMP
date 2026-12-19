@@ -20,10 +20,8 @@ msgstr "禁用自动装瓶"
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_OFF_TOOLTIP
 msgctxt ""
 "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_OFF_TOOLTIP"
-msgid ""
-"If disabled, Duplicants will no longer deliver bottled liquids/gases to this "
-"hauling point."
-msgstr "若禁用，复制人将不再运送瓶装液体和气体到搬运点。"
+msgid "Exclude liquid and gas hand pumps from deliveries to this hauling point"
+msgstr "禁止复制人从液体和气体手压泵取用物资送到此搬运点"
 
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_ON
 msgctxt "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_ON"
@@ -33,10 +31,8 @@ msgstr "启用自动装瓶"
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_ON_TOOLTIP
 msgctxt ""
 "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_ON_TOOLTIP"
-msgid ""
-"If enabled, Duplicants will deliver bottled liquids/gases to this hauling "
-"point."
-msgstr "若启用，复制人将运送瓶装液体和气体到搬运点。"
+msgid "Allow Duplicants to use liquid and gas hand pumps for this hauling point"
+msgstr "允许复制人从液体和气体手压泵取用物资并送到此搬运点"
 
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_OFF
 msgctxt "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_OFF"
@@ -46,8 +42,8 @@ msgstr "禁用自动清空"
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_OFF_TOOLTIP
 msgctxt ""
 "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_OFF_TOOLTIP"
-msgid "Cancel automatic emptying when full"
-msgstr "若禁用，取消存满后的自动拆除"
+msgid "Disable automatic removal at 99% of the selected capacity"
+msgstr "取消达到设定容量 99% 时的自动拆除"
 
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_ON
 msgctxt "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_ON"
@@ -57,10 +53,8 @@ msgstr "启用自动清空"
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_ON_TOOLTIP
 msgctxt ""
 "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_ON_TOOLTIP"
-msgid ""
-"If enabled, automatically remove hauling point and drop items when storage "
-"is full"
-msgstr "若启用，存储满时自动拆除搬运点并将资源放在地上"
+msgid "Remove this hauling point and drop its contents at 99% of the selected capacity or above"
+msgstr "存量达到设定容量的 99% 或以上时，自动拆除搬运点并掉落物品"
 
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_SPILL_OFF
 msgctxt "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_SPILL_OFF"

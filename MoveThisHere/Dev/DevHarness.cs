@@ -135,6 +135,7 @@ namespace MoveThisHere.Dev
                 case "help":
                     return "help | status | list [cell] | dump [name] | build <cell> [drag] | "
                          + "vbuild <prefab> <cell> <element> [drag] | vcount <prefab> <cell> | "
+                         + "vname <cell> [new] | vfilter <cell> [add|remove <tag>|clear] | panel | "
                          + "cap <cell> <name|-> <kg> | toggle <cell> <name|-> bottle|drop|spill <0|1> | "
                          + "rename <cell> <name> <new> | remove <cell> <name> | "
                          + "fill <cell> <name> <element|prefab> <kg> | select <cell> <name> | "
@@ -355,22 +356,57 @@ namespace MoveThisHere.Dev
                     return "selected " + Escape(HaulingPointNet.NameOf(point));
                 }
 
+                case "panel":
+                {
+                    // Observe the open controls independently of the marker's model.
+                    foreach (var screen in UnityEngine.Object.FindObjectsOfType<SingleSliderSideScreen>())
+                    {
+                        if (!screen.isActiveAndEnabled || screen.sliderSets.Count == 0) continue;
+                        if (!(Traverse.Create(screen).Field("target").GetValue() is HaulingPoint target)) continue;
+                        var set = screen.sliderSets[0];
+                        var slider = Traverse.Create(set).Field("valueSlider").Property("value").GetValue();
+                        // SliderSet.UpdateLabel calls SetDisplayValue, bypassing currentValue.
+                        var input = Traverse.Create(set.numberInput).Property("field").Property("text").GetValue();
+                        return $"name={HaulingPointNet.NameOf(target)} slider={slider} input={input}";
+                    }
+                    return "no active hauling point slider";
+                }
+
+                case "vname":
+                {
+                    if (!InGame()) return "not in game";
+                    var args = command.Arguments;
+                    int cell = CellArg(args, 0);
+                    if (!Grid.IsValidCell(cell)) return "invalid cell " + cell;
+                    var building = Grid.Objects[cell, (int)ObjectLayer.Building];
+                    var named = building != null ? building.GetComponent<UserNameable>() : null;
+                    if (named == null) return "no UserNameable";
+                    if (args.Length == 2) named.SetName(args[1]);
+                    return "name=" + named.savedName;
+                }
+
+                case "vfilter":
                 case "filter":
                 {
                     if (!InGame()) return "not in game";
                     var args = command.Arguments;
-                    var point = RequirePoint(CellArg(args, 0), Arg(args, 1));
-                    var filter = point.GetComponent<TreeFilterable>();
+                    int cell = CellArg(args, 0);
+                    if (!Grid.IsValidCell(cell)) return "invalid cell " + cell;
+                    bool vanilla = command.Verb == "vfilter";
+                    var building = vanilla ? Grid.Objects[cell, (int)ObjectLayer.Building]
+                        : RequirePoint(cell, Arg(args, 1)).gameObject;
+                    var filter = building != null ? building.GetComponent<TreeFilterable>() : null;
                     if (filter == null) return "no TreeFilterable";
-                    string action = Arg(args, 2);
-                    if (action == "clear" && args.Length == 3) filter.UpdateFilters(new HashSet<Tag>());
-                    else if ((action == "add" || action == "remove") && args.Length == 4 && args[3].Length > 0)
+                    int index = vanilla ? 1 : 2;
+                    string action = Arg(args, index);
+                    if (action == "clear" && args.Length == index + 1) filter.UpdateFilters(new HashSet<Tag>());
+                    else if ((action == "add" || action == "remove") && args.Length == index + 2 && args[index + 1].Length > 0)
                     {
-                        var tag = new Tag(args[3]);
+                        var tag = new Tag(args[index + 1]);
                         if (action == "add") filter.AddTagToFilter(tag);
                         else filter.RemoveTagFromFilter(tag);
                     }
-                    else if (args.Length != 2) return "usage: hp filter <cell> <name> [add|remove <tag>|clear]";
+                    else if (args.Length != index) return "expected add|remove <tag> or clear";
 
                     var names = new List<string>();
                     foreach (var tag in filter.GetTags()) names.Add(tag.Name);
@@ -635,7 +671,7 @@ namespace MoveThisHere.Dev
                         var primary = item.GetComponent<PrimaryElement>();
                         items.Add(new Dictionary<string, object>
                         {
-                            ["prefab"] = item.name,
+                            ["prefab"] = item.PrefabID().ToString(),
                             ["element"] = primary != null ? primary.ElementID.ToString() : string.Empty,
                             ["mass"] = primary != null ? Math.Round(primary.Mass, 3) : 0,
                         });
@@ -650,6 +686,7 @@ namespace MoveThisHere.Dev
                     ["x"] = x,
                     ["y"] = y,
                     ["name"] = HaulingPointNet.NameOf(point),
+                    ["material"] = point.GetComponent<PrimaryElement>()?.ElementID.ToString(),
                     ["capacity"] = Math.Round(point.GetSliderValue(0), 3),
                     ["stored"] = Math.Round(point.AmountStored, 3),
                     ["selfDestruct"] = point.WillSelfDestruct,

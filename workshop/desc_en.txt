@@ -13,8 +13,8 @@ This mod adds a single temporary building—the [b]Hauling Point[/b]—designed 
 [*][b]Solids, Liquids & Gases:[/b] Works like a storage bin filter, except it also accepts liquids and gases. Duplicants deliver selected materials via Storing chores.
 [*][b]Instant Drop on Removal:[/b] Click [b]Remove[/b] (or drag the deconstruct tool) to instantly remove the marker and drop all collected resources right on the spot.
 [*][b]Gram-Level Capacity:[/b] Adjust maximum capacity down to a single gram—ideal for liquid locks.
-[*][b]Auto-Bottle:[/b] Allows Duplicants to take liquids from hand pumps.
-[*][b]Auto-Drop:[/b] Automatically removes the Hauling Point and drops its contents once full, for hands-off relocation.
+[*][b]Auto-Bottle:[/b] Allows Duplicants to use liquid and gas hand pumps.
+[*][b]Auto-Drop:[/b] Automatically removes the Hauling Point and drops its contents at 99% of the selected capacity or above.
 [*][b]Auto-Spill:[/b] Spills liquids and gases directly into the world upon removal instead of dropping bottles or canisters.
 [*][b]One-Way Relocation:[/b] Stored materials cannot be taken back out; remove the Hauling Point to reclaim them. It is meant for moving items, not replacing storage bins.
 [/list]

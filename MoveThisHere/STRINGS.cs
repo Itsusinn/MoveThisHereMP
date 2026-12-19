@@ -29,9 +29,9 @@ namespace MoveThisHere
 
                     // Auto-Drop
                     public static LocString AUTO_DROP_ON = "Enable Auto-Drop";
-                    public static LocString AUTO_DROP_ON_TOOLTIP = "If enabled, automatically remove hauling point and drop items when storage is full";
+                    public static LocString AUTO_DROP_ON_TOOLTIP = "Remove this hauling point and drop its contents at 99% of the selected capacity or above";
                     public static LocString AUTO_DROP_OFF = "Disable Auto-Drop";
-                    public static LocString AUTO_DROP_OFF_TOOLTIP = "Cancel automatic emptying when full";
+                    public static LocString AUTO_DROP_OFF_TOOLTIP = "Disable automatic removal at 99% of the selected capacity";
 
                     // Auto-Spill
                     public static LocString AUTO_SPILL_ON = "Enable Auto-Spill";
@@ -41,9 +41,9 @@ namespace MoveThisHere
 
                     // Auto-Bottle
                     public static LocString AUTO_BOTTLE_ON = "Enable Auto-Bottle";
-                    public static LocString AUTO_BOTTLE_ON_TOOLTIP = "If enabled, Duplicants will bottle liquids and gases to deliver to this hauling point";
+                    public static LocString AUTO_BOTTLE_ON_TOOLTIP = "Allow Duplicants to use liquid and gas hand pumps for this hauling point";
                     public static LocString AUTO_BOTTLE_OFF = "Disable Auto-Bottle";
-                    public static LocString AUTO_BOTTLE_OFF_TOOLTIP = "If disabled, Duplicants will no longer bottle liquids and gases to deliver to this hauling point";
+                    public static LocString AUTO_BOTTLE_OFF_TOOLTIP = "Exclude liquid and gas hand pumps from deliveries to this hauling point";
                 }
             }
         }

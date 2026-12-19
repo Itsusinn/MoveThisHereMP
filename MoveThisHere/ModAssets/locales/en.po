@@ -20,12 +20,8 @@ msgstr "Disable Auto-Bottle"
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_OFF_TOOLTIP
 msgctxt ""
 "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_OFF_TOOLTIP"
-msgid ""
-"If disabled, Duplicants will no longer bottle liquids and gases to deliver "
-"to this hauling point"
-msgstr ""
-"If disabled, Duplicants will no longer bottle liquids and gases to deliver "
-"to this hauling point"
+msgid "Exclude liquid and gas hand pumps from deliveries to this hauling point"
+msgstr "Exclude liquid and gas hand pumps from deliveries to this hauling point"
 
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_ON
 msgctxt "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_ON"
@@ -35,12 +31,8 @@ msgstr "Enable Auto-Bottle"
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_ON_TOOLTIP
 msgctxt ""
 "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_BOTTLE_ON_TOOLTIP"
-msgid ""
-"If enabled, Duplicants will bottle liquids and gases to deliver to this "
-"hauling point"
-msgstr ""
-"If enabled, Duplicants will bottle liquids and gases to deliver to this "
-"hauling point"
+msgid "Allow Duplicants to use liquid and gas hand pumps for this hauling point"
+msgstr "Allow Duplicants to use liquid and gas hand pumps for this hauling point"
 
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_OFF
 msgctxt "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_OFF"
@@ -50,8 +42,8 @@ msgstr "Disable Auto-Drop"
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_OFF_TOOLTIP
 msgctxt ""
 "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_OFF_TOOLTIP"
-msgid "Cancel automatic emptying when full"
-msgstr "Cancel automatic emptying when full"
+msgid "Disable automatic removal at 99% of the selected capacity"
+msgstr "Disable automatic removal at 99% of the selected capacity"
 
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_ON
 msgctxt "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_ON"
@@ -61,12 +53,8 @@ msgstr "Enable Auto-Drop"
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_ON_TOOLTIP
 msgctxt ""
 "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_DROP_ON_TOOLTIP"
-msgid ""
-"If enabled, automatically remove hauling point and drop items when storage "
-"is full"
-msgstr ""
-"If enabled, automatically remove hauling point and drop items when storage "
-"is full"
+msgid "Remove this hauling point and drop its contents at 99% of the selected capacity or above"
+msgstr "Remove this hauling point and drop its contents at 99% of the selected capacity or above"
 
 #. MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_SPILL_OFF
 msgctxt "MoveThisHere.STRINGS.BUILDINGS.BUTTONS.HAULINGPOINT.AUTO_SPILL_OFF"
