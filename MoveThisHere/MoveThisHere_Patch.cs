@@ -41,7 +41,6 @@ namespace MoveThisHere
             // Take over ONI Together's BuildPacket for hauling points so a cell
             // shared with another building is not rejected by its validation.
             BuildPacketPatch.Apply(harmony);
-            BuildTool_HaulingPointPlacement_Patch.PatchMultiplayerPostfix(harmony);
             HaulingPointRenamePatch.Apply(harmony);
             // Keep HaulingPointStatePacket the only writer of the capacity slider;
             // ONI Together's generic slider path duplicates it (see the patch file).
@@ -168,15 +167,6 @@ namespace MoveThisHere
 					__result = __instance.Build(Grid.PosToCell(pos), orientation, null, selected_elements, 293.15f, playsound: false, GameClock.Instance.GetTime());
 					return false;
                 }
-            }
-
-            /// <summary>
-            /// Lets the multiplayer placement filter distinguish a queued build or
-            /// tile replacement from a repeated TryBuild call that placed nothing.
-            /// </summary>
-            public static void Postfix(GameObject __result)
-            {
-                if (__result != null) BuildTool_HaulingPointPlacement_Patch.NoteInstantiated();
             }
         }
     }

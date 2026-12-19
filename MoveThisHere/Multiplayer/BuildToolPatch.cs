@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -5,165 +7,154 @@ using UnityEngine;
 namespace MoveThisHere.Multiplayer
 {
 	/// <summary>
-	/// Tracks whether one BuildTool.TryBuild call actually placed something, then
-	/// filters ONI Together's BuildPacket sender.
-	///
-	/// TryBuild runs again on every drag event and returns immediately when the
-	/// cell and orientation match lastDragCell/lastDragOrientation. ONI Together's
-	/// postfix sent a BuildPacket for those no-op calls too, so the receiving peer
-	/// stacked duplicate blueprints on the cell. A call placed something when
-	/// BuildingDef.Instantiate created an object during it (queued builds and tile
-	/// replacements) or the def's ObjectLayer/ReplacementLayer grid slot changed
-	/// (instant builds, including hauling points built by this mod).
-	///
-	/// The instant-build flag is scoped to packet creation for hauling points so
-	/// it cannot change which path the local BuildTool uses.
+	/// ONI Together 0.8.1/0.8.2 sends a BuildPacket synchronously in its TryBuild
+	/// postfix, even when a repeated drag event returned without placing anything.
+	/// Observe the tool and the sender, never another mod's Harmony patch method.
 	/// </summary>
-	[HarmonyPatch]
-	internal static class BuildTool_HaulingPointPlacement_Patch
+	internal static class BuildToolPatch
 	{
-		private static Placement current;
-		private static bool tracking;
-		private static int instantiated;
+		[ThreadStatic] private static Placement current;
+		private static BuildPacketFields fields;
+		private static FieldInfo instantBuild;
 
-		internal readonly struct Placement
+		internal sealed class Placement
 		{
-			public readonly BuildTool Tool;
-			public readonly int Cell;
-			public readonly BuildingDef Def;
-			public readonly GameObject OnLayer;
-			public readonly GameObject OnReplacementLayer;
+			internal readonly Placement Previous = current;
+			internal readonly BuildingDef Def;
+			internal readonly int Cell;
+			internal readonly Orientation Orientation;
+			private GameObject onLayer, onReplacementLayer;
+			private bool placedBeforeNestedCall;
+			internal bool Instantiated;
 
-			public Placement(BuildTool tool, int cell, BuildingDef def, GameObject onLayer, GameObject onReplacementLayer)
+			internal Placement(BuildTool tool, int cell, BuildingDef def)
 			{
-				Tool = tool;
-				Cell = cell;
+				// Even a nested invalid call must mask the enclosing placement.
+				if (tool == null || def == null || !Grid.IsValidCell(cell) || !ValidLayer(def.ObjectLayer)) return;
 				Def = def;
-				OnLayer = onLayer;
-				OnReplacementLayer = onReplacementLayer;
+				Cell = cell;
+				Orientation = tool.GetBuildingOrientation;
+				Snapshot();
+			}
+
+			private static bool ValidLayer(ObjectLayer layer) => (int)layer >= 0 && layer < ObjectLayer.NumLayers;
+
+			// A nested TryBuild can write to the very same grid slot. Preserve
+			// our evidence on entry and take a fresh baseline when it returns.
+			internal void Pause() => placedBeforeNestedCall = Placed();
+
+			internal void Snapshot()
+			{
+				if (Def == null) return;
+				onLayer = Grid.Objects[Cell, (int)Def.ObjectLayer];
+				if (ValidLayer(Def.ReplacementLayer))
+					onReplacementLayer = Grid.Objects[Cell, (int)Def.ReplacementLayer];
+			}
+
+			internal bool Placed()
+			{
+				if (Def == null) return false;
+				if (placedBeforeNestedCall) return true;
+				var after = Grid.Objects[Cell, (int)Def.ObjectLayer];
+				bool changed = after != null && after != onLayer;
+				if (Def.PrefabID == HaulingPointConfig.Id)
+					return changed && after.GetComponent<HaulingPoint>() != null;
+				if (Instantiated || changed) return true;
+				if (!ValidLayer(Def.ReplacementLayer)) return false;
+				var replacement = Grid.Objects[Cell, (int)Def.ReplacementLayer];
+				return replacement != null && replacement != onReplacementLayer;
 			}
 		}
 
-		private static MethodBase TargetMethod()
-		{
-			return AccessTools.Method(typeof(BuildTool), "TryBuild", new[] { typeof(int) });
-		}
-
-		internal static void Prefix(BuildTool __instance, int cell, BuildingDef ___def, out Placement __state)
-		{
-			__state = current;
-			current = default;
-			tracking = false;
-			instantiated = 0;
-			if (!MP.InSession) return;
-			if (__instance == null || ___def == null || !Grid.IsValidCell(cell)) return;
-
-			current = new Placement(__instance, cell, ___def, LayerAt(___def, cell),
-				ReplacementAt(___def, cell));
-			tracking = true;
-		}
-
-		internal static void Finalizer(Placement __state)
-		{
-			current = __state;
-			tracking = false;
-			instantiated = 0;
-		}
-
-		/// <summary>Called by the BuildingDef.Instantiate postfix while TryBuild runs.</summary>
-		internal static void NoteInstantiated()
-		{
-			if (tracking) instantiated++;
-		}
-
-		private static GameObject LayerAt(BuildingDef def, int cell)
-		{
-			int layer = (int)def.ObjectLayer;
-			return layer >= 0 && layer < (int)ObjectLayer.NumLayers && Grid.IsValidCell(cell) ? Grid.Objects[cell, layer] : null;
-		}
-
-		private static GameObject ReplacementAt(BuildingDef def, int cell)
-		{
-			if (def.ReplacementLayer == ObjectLayer.NumLayers) return null;
-			int layer = (int)def.ReplacementLayer;
-			return layer >= 0 && layer < (int)ObjectLayer.NumLayers && Grid.IsValidCell(cell) ? Grid.Objects[cell, layer] : null;
-		}
-
-		private static bool GridChanged(Placement placement)
-		{
-			GameObject onLayer = LayerAt(placement.Def, placement.Cell);
-			if (onLayer != null && onLayer != placement.OnLayer) return true;
-
-			GameObject onReplacement = ReplacementAt(placement.Def, placement.Cell);
-			return onReplacement != null && onReplacement != placement.OnReplacementLayer;
-		}
-
-		public static void PatchMultiplayerPostfix(Harmony harmony)
+		internal static void Apply(Harmony harmony, BuildPacketFields packetFields)
 		{
 			try
 			{
-				var patch = AccessTools.TypeByName("ONI_Together.Patches.ToolPatches.Build.BuildToolPatch");
-				var postfix = patch == null ? null : FindPostfix(patch);
-				if (postfix == null)
-				{
-					Debug.LogWarning("[MoveThisHere/MP] BuildTool postfix not found - leaving placement to ONI Together");
-					return;
-				}
+				fields = packetFields;
+				instantBuild = fields.Field<bool>("InstantBuild");
+				if (instantBuild.IsInitOnly) throw new MissingFieldException("BuildPacket", "writable InstantBuild");
 
-				var patchType = typeof(BuildTool_HaulingPointPlacement_Patch);
-				harmony.Patch(postfix,
-					prefix: new HarmonyMethod(AccessTools.Method(patchType, nameof(BeforeMultiplayerPostfix))),
-					finalizer: new HarmonyMethod(AccessTools.Method(patchType, nameof(AfterMultiplayerPostfix))));
+				// Shared.IPacket can be embedded in more than one assembly. Use the
+				// interface implemented by the actual BuildPacket, not the API's copy.
+				var packet = fields.PacketType.GetInterface("ONI_Together.Networking.Packets.Architecture.IPacket");
+				var sender = fields.PacketType.Assembly.GetType("ONI_Together.Networking.PacketSender");
+				var send = packet == null || sender == null ? null :
+					sender.GetMethod("SendToAllOtherPeers", BindingFlags.Public | BindingFlags.Static,
+						null, new[] { packet }, null);
+				if (send == null || send.IsGenericMethod || send.ReturnType != typeof(void)
+					|| send.GetParameters()[0].ParameterType != packet)
+					throw new MissingMethodException("PacketSender", "SendToAllOtherPeers(IPacket)");
+
+				const BindingFlags instance = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance
+					| BindingFlags.DeclaredOnly | BindingFlags.ExactBinding;
+				var tool = typeof(BuildTool).GetMethod("TryBuild", instance, null, new[] { typeof(int) }, null);
+				if (tool == null || tool.IsGenericMethod || tool.ReturnType != typeof(void))
+					throw new MissingMethodException("BuildTool", "TryBuild(int)");
+				if (typeof(BuildTool).GetField("def", instance)?.FieldType != typeof(BuildingDef))
+					throw new MissingFieldException("BuildTool", "def");
+
+				var instantiate = typeof(BuildingDef).GetMethod("Instantiate", instance, null,
+					new[] { typeof(Vector3), typeof(Orientation), typeof(IList<Tag>), typeof(int) }, null);
+				if (instantiate == null || instantiate.IsGenericMethod || instantiate.ReturnType != typeof(GameObject))
+					throw new MissingMethodException("BuildingDef", "Instantiate(Vector3, Orientation, IList<Tag>, int)");
+
+				// Install tracking last so a partial installation stays inert.
+				harmony.Patch(instantiate, postfix: new HarmonyMethod(typeof(BuildToolPatch), nameof(NoteInstantiated)));
+				harmony.Patch(send, prefix: new HarmonyMethod(typeof(BuildToolPatch), nameof(BeforeSend)));
+				harmony.Patch(tool, prefix: new HarmonyMethod(typeof(BuildToolPatch), nameof(Prefix)),
+					finalizer: new HarmonyMethod(typeof(BuildToolPatch), nameof(Finalizer)));
+				Debug.Log("[MoveThisHere/MP] BuildTool.TryBuild / PacketSender.SendToAllOtherPeers placement filter installed");
 			}
-			catch (System.Exception e)
+			catch (Exception e)
 			{
-				Debug.LogWarning("[MoveThisHere/MP] could not filter outgoing placements: " + e);
+				Debug.LogWarning("[MoveThisHere/MP] could not filter outgoing placements, leaving sends to ONI Together: " + e);
 			}
 		}
 
-		private static MethodInfo FindPostfix(System.Type patch)
-		{
-			// Upstream 0.8.1/0.8.2 declare Postfix(BuildTool, int). A proposed
-			// upstream drag fix adds a snapshot state parameter, so match the
-			// first two parameters instead of requiring the exact signature.
-			foreach (var method in patch.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-			{
-				if (method.Name != "Postfix") continue;
-				var parameters = method.GetParameters();
-				if (parameters.Length >= 2
-					&& parameters[0].ParameterType == typeof(BuildTool)
-					&& parameters[1].ParameterType == typeof(int))
-					return method;
-			}
-			return null;
-		}
-
-		public static bool BeforeMultiplayerPostfix(BuildTool __0, int __1, out bool? __state)
+		public static void Prefix(BuildTool __instance, int __0, BuildingDef ___def, out Placement __state)
 		{
 			__state = null;
-			if (current.Tool == null || current.Tool != __0 || current.Cell != __1) return true;
-
-			// TryBuild is void and also returns normally on rejected or repeated
-			// input. Instantiate or a changed grid slot is the only reliable sign
-			// that this call placed something.
-			bool placed = instantiated > 0 || GridChanged(current);
-			if (!placed) return false;
-
-			if (current.Def.PrefabID != HaulingPointConfig.Id) return true;
-
-			// BuildingDef.Build installs a new object on MovePlacer on success.
-			// Keep the extra identity guard for hauling points.
-			var marker = LayerAt(current.Def, current.Cell);
-			if (marker == null || marker == current.OnLayer || marker.GetComponent<HaulingPoint>() == null) return false;
-
-			__state = DebugHandler.InstantBuildMode;
-			DebugHandler.InstantBuildMode = true;
-			return true;
+			if (!MP.InSession) return;
+			current?.Pause();
+			current = __state = new Placement(__instance, __0, ___def);
 		}
 
-		public static void AfterMultiplayerPostfix(bool? __state)
+		public static void Finalizer(Placement __state)
 		{
-			if (__state.HasValue) DebugHandler.InstantBuildMode = __state.Value;
+			if (__state == null || current != __state) return;
+			current = __state.Previous;
+			current?.Snapshot();
+		}
+
+		/// <summary>Queued blueprints can be sent before the grid slot is populated.</summary>
+		public static void NoteInstantiated(BuildingDef __instance, Vector3 __0, GameObject __result)
+		{
+			if (current != null && current.Def == __instance && __result != null && current.Cell == Grid.PosToCell(__0))
+				current.Instantiated = true;
+		}
+
+		public static bool BeforeSend(object __0)
+		{
+			var placement = current;
+			if (placement == null || __0?.GetType() != fields.PacketType) return true;
+			try
+			{
+				var def = placement.Def;
+				if (def == null || fields.Cell(__0) != placement.Cell || fields.Prefab(__0) != def.PrefabID
+					|| fields.Layer(__0) != def.ObjectLayer || fields.Orientation(__0) != placement.Orientation)
+					return true;
+
+				if (!placement.Placed()) return false;
+				// Our receiver builds directly. Preserve the instant flag for an
+				// upstream fallback without changing the game's debug mode.
+				if (def.PrefabID == HaulingPointConfig.Id) instantBuild.SetValue(__0, true);
+				return true;
+			}
+			catch (Exception e)
+			{
+				Debug.LogWarning("[MoveThisHere/MP] placement filter failed, sending upstream packet: " + e);
+				return true;
+			}
 		}
 	}
 }

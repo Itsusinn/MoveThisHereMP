@@ -46,7 +46,7 @@ namespace UnityEngine
     }
 }
 
-public enum ObjectLayer { MovePlacer, Building, NumLayers }
+public enum ObjectLayer { MovePlacer, Building, Replacement, NumLayers }
 public enum Orientation { Default, Rotated }
 public record Tag(string Name)
 {
@@ -55,6 +55,7 @@ public record Tag(string Name)
 
 public sealed class PrimaryElement
 {
+    public Element Element;
     public float Mass;
     public float Temperature;
 }
@@ -80,9 +81,7 @@ public sealed class Storage
         => items.Add(go);
 }
 
-public struct Vector3
-{
-}
+public readonly record struct Vector3(int Cell);
 
 public static class Mathf
 {
@@ -97,6 +96,7 @@ public static class ElementLoader
 
 public sealed class Element
 {
+    public Tag tag;
     public Substance substance;
 }
 
@@ -126,12 +126,16 @@ public static class Grid
     public static readonly GameObject[,] Objects = new GameObject[Solid.Length, (int)ObjectLayer.NumLayers];
     public static bool IsValidCell(int cell) => cell >= 0 && cell < Solid.Length;
     public static int PosToCell(HaulingPoint point) => point.Cell;
+    public static int PosToCell(Vector3 position) => position.Cell;
     public static Vector3 CellToPosCCC(int cell, SceneLayer layer) => default;
 }
 
 public sealed class BuildTool
 {
-    public BuildingDef Def = Assets.HaulingPoint;
+    private BuildingDef def = Assets.HaulingPoint;
+    public BuildingDef Def { get => def; set => def = value; }
+    public Orientation GetBuildingOrientation { get; set; }
+    private void TryBuild(int cell) { }
 }
 
 public sealed class BuildingDef(string prefabId)
@@ -139,6 +143,10 @@ public sealed class BuildingDef(string prefabId)
     public string PrefabID = prefabId;
     public ObjectLayer ObjectLayer = ObjectLayer.MovePlacer;
     public ObjectLayer ReplacementLayer = ObjectLayer.NumLayers;
+    public bool Replaceable;
+
+    public GameObject Instantiate(Vector3 pos, Orientation orientation, IList<Tag> materials, int layer)
+        => throw new NotSupportedException();
 
     public GameObject Build(int cell, Orientation orientation, object scene, IList<Tag> elements,
         float temperature, string facade, bool playsound, float time)
@@ -164,8 +172,13 @@ public static class Assets
 {
     public static readonly BuildingDef HaulingPoint = new(HaulingPointConfig.Id);
     public static readonly BuildingDef Drywall = new("Drywall") { ObjectLayer = ObjectLayer.Building };
+    public static readonly BuildingDef Tile = new("Tile")
+    {
+        ObjectLayer = ObjectLayer.Building, ReplacementLayer = ObjectLayer.Replacement, Replaceable = true
+    };
     public static BuildingDef GetBuildingDef(string prefabId)
-        => prefabId == HaulingPointConfig.Id ? HaulingPoint : prefabId == Drywall.PrefabID ? Drywall : null;
+        => prefabId == HaulingPointConfig.Id ? HaulingPoint : prefabId == Drywall.PrefabID ? Drywall :
+            prefabId == Tile.PrefabID ? Tile : null;
     public static GameObject GetPrefab(Tag tag) => new(tag.Name, 293.15f, null);
 }
 
@@ -249,6 +262,32 @@ namespace MoveThisHere.Multiplayer
 namespace ONI_Together.Networking
 {
     public enum PacketSendMode { Reliable }
+
+    public static class PacketSender
+    {
+        public static void SendToAllOtherPeers(object packet) => throw new NotSupportedException();
+        public static void SendToAllOtherPeers(IPacket packet) => throw new NotSupportedException();
+    }
+}
+
+namespace ONI_Together.Networking.Packets.Tools.Build
+{
+    // Keep the private field names/types and the dispatch signature used by the real hooks.
+    public class BuildPacket(int cell, bool instantBuild, BuildingDef def = null) : IPacket
+    {
+        private readonly string PrefabID = (def ?? Assets.HaulingPoint).PrefabID;
+        private readonly int Cell = cell;
+        private bool InstantBuild = instantBuild;
+        private readonly List<string> MaterialTags = ["SandStone"];
+        public Orientation Orientation = Orientation.Default;
+        public ObjectLayer ObjectLayer = (def ?? Assets.HaulingPoint).ObjectLayer;
+        public bool IsInstant => InstantBuild;
+        public string Material { set => MaterialTags[0] = value; }
+        public void OnDispatched() => throw new NotSupportedException();
+        public void OnDispatched(int unused) => throw new NotSupportedException();
+        public void Serialize(BinaryWriter writer) => throw new NotSupportedException();
+        public void Deserialize(BinaryReader reader) => throw new NotSupportedException();
+    }
 }
 
 namespace ONI_Together.Networking.Packets.Architecture
@@ -293,14 +332,17 @@ namespace HarmonyLib
     }
     public sealed class HarmonyMethod
     {
-        public HarmonyMethod(MethodInfo method) => ArgumentNullException.ThrowIfNull(method);
+        public readonly MethodInfo Method;
+        public HarmonyMethod(MethodInfo method) => Method = method ?? throw new ArgumentNullException(nameof(method));
         public HarmonyMethod(Type type, string name) : this(type.GetMethod(name)) { }
     }
 
     public sealed class Harmony
     {
-        public void Patch(MethodBase original, HarmonyMethod prefix = null, HarmonyMethod finalizer = null)
-            => throw new NotSupportedException("The fixture calls the patch handlers directly.");
+        public readonly Dictionary<MethodBase, (MethodInfo Prefix, MethodInfo Postfix, MethodInfo Finalizer)> Patches = [];
+        public void Patch(MethodBase original, HarmonyMethod prefix = null,
+            HarmonyMethod postfix = null, HarmonyMethod finalizer = null)
+            => Patches.Add(original, (prefix?.Method, postfix?.Method, finalizer?.Method));
     }
 
     public static class AccessTools
@@ -308,7 +350,9 @@ namespace HarmonyLib
         public static Type TypeByName(string name) => typeof(AccessTools).Assembly.GetType(name);
 
         public static MethodInfo Method(Type type, string name, Type[] parameters = null)
-            => parameters == null ? type.GetMethod(name) : type.GetMethod(name, parameters);
+            => parameters == null ? type.GetMethod(name) : type.GetMethod(name,
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static,
+                null, parameters, null);
     }
 
     public sealed class Traverse(object instance, FieldInfo field = null)

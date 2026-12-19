@@ -15,7 +15,7 @@ This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is nat
 | [README.md](README.md) | Behaviour: features, install, build, multiplayer design, sync coverage, limitations, in-game test plan | A player-visible behaviour or sync rule changes |
 | [MEMORY.md](MEMORY.md) | Operations: scripted harness, manual fallback, log lines, NetId math, findings already reproduced in game | You learn something durable in a test session |
 | [PLAN.md](PLAN.md) | Status board: what is being worked on, what remains, what is out of scope | You start, finish or drop a work item |
-| `Oxygen_Not_Included_Together/` | Read-only upstream source at the shipped tag | Never |
+| `Oxygen_Not_Included_Together/` | Read-only upstream source at the reference tag | Never |
 
 This file wins over MEMORY.md when they disagree. README.md is the user-facing source of truth for behaviour; MEMORY.md must not grow a second copy of it.
 
@@ -42,7 +42,7 @@ MEMORY.md                             long-term memory for agents: environment f
 
 Do not edit anything under `_tools/`, `dist/`, `obj/` or `bin/`; they are generated or local-only. `_tools/.cache/ci-*` folders are stale copies of the repo, not the source of truth.
 
-`Oxygen_Not_Included_Together/` is a local, read-only checkout of the ONI Together mod and its API (tag `v0.8.1_1`, the version this mod ships against). Read its source there to check how a synced type, packet or Harmony patch really behaves instead of guessing from the vendored `lib/ONI_Together_API.dll`; it is not part of this solution, is never built or shipped from here, and must not be modified.
+`Oxygen_Not_Included_Together/` is a local, read-only checkout of ONI Together at tag `v0.8.2`. Its `ONI_Together_API/` source tree is identical to `v0.8.1_1`, and this mod still ships API 0.8.1. Read its source there to check how a synced type, packet or Harmony patch really behaves instead of guessing from the vendored `lib/ONI_Together_API.dll`; it is not part of this solution, is never built or shipped from here, and must not be modified.
 
 ## Build and test
 
@@ -102,7 +102,7 @@ Constraints that still bite, whatever path you use:
 - Target stays `netstandard2.1` with C# 9.0. Do not switch to net471/net48: `ONI_Together_API` is netstandard2.1 and a .NET Framework project cannot reference it. Avoid language or BCL features newer than that.
 - Single player must behave exactly like the original mod. Gate every multiplayer path on `MP.Present` / `MP.InSession` / `MP.IsHost` (see `Multiplayer/MP.cs`), and never let ONI Together being absent throw or spam the log.
 - Code that touches ONI Together types must survive API drift: resolve its internal types by name, wrap calls in try/catch, log a `[MoveThisHere/MP]` warning and fall back rather than crash. Read the real types in `Oxygen_Not_Included_Together/` before relying on a name or signature.
-- Multiplayer integration is wired up in `MoveThisHere_Patch.OnAllModsLoaded` (packet auto-registration plus `BuildPacketPatch`, the BuildTool postfix, `HaulingPointRenamePatch` and `HaulingPointSliderPatch`). New dynamic patches belong there, not in static `[HarmonyPatch]` attributes against ONI Together types.
+- Multiplayer integration is wired up in `MoveThisHere_Patch.OnAllModsLoaded` (packet auto-registration plus `BuildPacketPatch` with its `BuildTool.TryBuild` and `PacketSender` hooks, `HaulingPointRenamePatch` and `HaulingPointSliderPatch`). New dynamic patches belong there, not in static `[HarmonyPatch]` attributes against ONI Together types.
 - Never patch another mod's Harmony patch method: a detour installed on it did not run (confirmed against ONI Together's `BuildingComplete.OnCleanUp` prefix). Patch the vanilla method or the packet's `OnDispatched` instead, and state in the comment which upstream assumption the patch depends on; MEMORY §7.4 is the worked example.
 - `DeleteObject()` destroys through Unity's deferred `Destroy`, so `OnCleanUp` runs at the end of the frame. Never guard a removal with a flag scoped around the delete call; mark the object or announce the removal before deleting.
 - A runtime patch should log one `[MoveThisHere/MP] ... installed` line on success and a warning naming the missing target on failure. It must fall back to ONI Together's own behaviour, and the log line is what lets an in-game test prove the patch is live.

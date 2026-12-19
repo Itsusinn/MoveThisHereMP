@@ -13,7 +13,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 ### 串行重构
 
 1. `DONE` 按类型拆分 `HaulingPoint.cs`，将 `DeconstructableHaulingPoint` 和 `FilteredStorageHaulingPoint` 移入各自的同名文件。
-2. `TODO` 隔离建造补丁，验证拖动建造去重与同格堆叠（README *Placement*）。
+2. `DONE` 隔离建造收发补丁，模拟回归覆盖拖动去重、普通建造与替换、搬运点同格堆叠和非目标消息放行（README *Placement*）。
 3. `TODO` 保持 `cell + name` 寻址，确保不同语言的玩家能定位同一搬运点。
 4. `TODO` 让同格搬运点独立筛选物资。
 5. `TODO` 处理不同字段的并发编辑。
@@ -22,7 +22,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 ### 建造补丁现状
 
-`DOING` 拖动建造重复蓝图（ONI Together 0.8.2 每次 `TryBuild` 都发包，见[上游 PR #309](https://github.com/Lyraedan/Oxygen_Not_Included_Together/pull/309)）。发送端只放行真正落位的 `TryBuild`，接收端对非搬运点丢弃同格重复订单，搬运点仍可同格堆叠。单测通过，双实例待实测。
+`TODO` 阶段 7 双实例复测建造补丁安装、普通建筑拖动去重和换材替换、搬运点重复拖动与同格叠放、占用格与固体格、Vacuum 及单机行为。见 README *In-game test plan* 和[上游 PR #309](https://github.com/Lyraedan/Oxygen_Not_Included_Together/pull/309)。
 
 ## P2 验收项 — `DONE`
 

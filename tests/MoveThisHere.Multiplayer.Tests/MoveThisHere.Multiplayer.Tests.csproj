@@ -7,6 +7,8 @@
   <ItemGroup>
     <Compile Include="../../MoveThisHere/Dev/HarnessCommand.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/Build*Patch.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/BuildPacketFields.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/UpstreamBuildDedup.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointNet.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointPackets.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointRenamePatch.cs" LinkBase="Production" />
