@@ -14,6 +14,17 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 - `DONE` 2.4.1 修复原版「移动至」与搬运点争用目标格引起的崩溃，已实测单机和双端 LAN（MEMORY §3.16）。
 
+### 桌面 Steam 发布
+
+- `DONE` `just release` 构建、测试、发布 MoveThisHere 并回读校验，2.4.1 已发布（MEMORY §10.5）。
+
+### SteamCMD
+
+- `DONE` 两个现有条目支持构建、生成 VDF、下载比对和按需更新。线上校验及相同内容跳过上传已实测（MEMORY §10.3）。
+- `DONE` 贡献者使用桌面 Steamworks 更新 MoveThisHereMP 并回读，已切换为目录格式（MEMORY §10.4）。
+- `DONE` 游戏从 Steam 订阅目录重装并加载目录格式的 2.4.1（MEMORY §3.16）。
+- `TODO` 验证 SteamCMD 登录后的下载与写入。
+
 ### OniMutiplayerPatch
 
 - `DONE` 独立打包，修复拖建无效发包、侧屏旧回调累积、普通 Tile 换材完工后客机缺砖。验证独立运行及与 MoveThisHere 2.4.0 联用（[测试清单](OniMutiplayerPatch/README.md)、MEMORY §3.15）。

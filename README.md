@@ -82,6 +82,41 @@ Running with `-Test` builds both mods and executes three test suites.
 
 Placement, removal, and live sync across peers require in-game verification; see the [in-game test plan](#in-game-test-plan).
 
+### Release MoveThisHere to Steam Workshop
+
+On Windows, use `just`, 64-bit PowerShell 7 and the desktop Steam client signed in to an account with update permission. Set the version in `MoveThisHere/ModAssets/mod_info.yaml` before releasing. Run these commands from the repository root.
+
+| Command | Action |
+|---|---|
+| `just test` | Build Release and run the tests offline. |
+| `just verify` | Build, test and compare the Workshop download with the staged package by file name and SHA-256. |
+| `just release` | Build, test and publish changed files to [MoveThisHereMP](https://steamcommunity.com/sharedfiles/filedetails/?id=3851614451), then download and verify the new revision. Matching files skip the upload. |
+
+The desktop workflow uses Steamworks.NET from the game install. For another library path, run `./scripts/workshop.ps1 -Mod MoveThisHere -Action Publish -Desktop -GameManaged '<game>\OxygenNotIncluded_Data\Managed'` in PowerShell 7. If a submission succeeds but verification times out, run `just verify` again after Steam finishes distributing the update.
+
+The release updates the mod files only. Workshop titles, descriptions, cover images, dependencies and the standalone OniMutiplayerPatch item are managed separately.
+
+### Workshop updates with SteamCMD (experimental)
+
+Run from the repository root on Windows. Each command runs the Release build and tests, then copies the selected mod's release files into a fresh temporary folder. `Prepare` is the default and prints the path to an update VDF without contacting Steam. Use `-SteamCmd` to specify another executable or `-GameManaged` to override the build references.
+
+```powershell
+.\scripts\workshop.ps1 -Mod MoveThisHere -Action Prepare
+.\scripts\workshop.ps1 -Mod MoveThisHere -Action Verify -Account STEAM_LOGIN
+.\scripts\workshop.ps1 -Mod OniMutiplayerPatch -Action Verify
+```
+
+`Verify` downloads the item and fails if the file list or SHA-256 hashes differ. `Publish` runs the same comparison, skips identical content and checks the download again after an update. If Steam still serves the previous version, wait and rerun `Verify`.
+
+Without `-Account`, downloads use anonymous access. This worked for OniMutiplayerPatch's legacy ZIP. MoveThisHereMP now uses a directory and its anonymous download failed. Sign in to SteamCMD with an account that owns the game before verifying MoveThisHereMP. Replace `STEAM_LOGIN` with the Steam login name. The script disables password prompts and needs SteamCMD to remember the login.
+
+```powershell
+& "$env:LOCALAPPDATA\SteamCMD\steamcmd.exe" +login STEAM_LOGIN +quit
+.\scripts\workshop.ps1 -Mod MoveThisHere -Action Publish -Account STEAM_LOGIN
+```
+
+The VDF targets the existing item and specifies only the game ID, item ID and content folder. Manage Workshop descriptions, cover images and dependencies separately. [Valve documents this command for testing](https://partner.steamgames.com/doc/features/workshop/implementation). A contributor successfully updated MoveThisHereMP 2.4.0 through the desktop Steamworks API and verified all 11 downloaded files. Authenticated SteamCMD uploads remain untested.
+
 ### Scripted in-game testing
 
 ONI Together and MoveThisHere each ship a file-driven test harness. OniMutiplayerPatch adds no harness. A developer can drive a real host/client pair without clicking the UI.
@@ -156,6 +191,7 @@ Notes:
 
 ```
 MoveThisHere.sln                      two mods and three test programs
+justfile                              test, verify and release MoveThisHere to Steam Workshop
 MoveThisHere/                         the mod project (C# 9.0, netstandard2.1)
   Multiplayer/                        ONI Together integration (packets, Harmony patches, MP wrapper)
   Dev/                                file-driven test harness (inactive unless MOVETHISHERE_TEST_DIR is set)
@@ -167,7 +203,7 @@ tests/MoveThisHere.Tests/             package, packet-compatibility and Workshop
 tests/MoveThisHere.Multiplayer.Tests/ simulated multiplayer handler tests
 tests/OniMutiplayerPatch.Tests/       patch package and simulated build, panel and world update tests
 workshop/                             English and Chinese Steam Workshop descriptions for each mod
-scripts/                              launch-two-instances.ps1 and harness.ps1 for scripted in-game tests
+scripts/                              in-game harness and Workshop scripts for desktop Steam and SteamCMD
 dist/MoveThisHere/                    installable Hauling Point mod (git-ignored)
 dist/OniMutiplayerPatch/              installable compatibility patch (git-ignored)
 _tools/                               optional local SDK, reference assemblies, and caches (git-ignored)
