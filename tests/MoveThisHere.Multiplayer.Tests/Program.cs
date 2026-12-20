@@ -22,6 +22,8 @@ Run("A repeated vanilla TryBuild sends no packet", RepeatedVanillaBuild);
 Run("A queued vanilla placement is still sent", QueuedVanillaBuild);
 Run("Duplicate incoming vanilla build orders are skipped", DuplicateVanillaPackets);
 Run("A solid cell is rejected locally and on the receiving peer", SolidCellBuild);
+Run("Move To rejects a hauling point before picking a storage proxy", MoveToHaulingPoint);
+Run("A pending move prevents local and received markers from replacing its placer", BuildOverMove);
 Run("Local and remote markers both use Vacuum", PlacementMaterial);
 Run("Native instant build uses the same material and temperature", InstantPlacementMaterial);
 Run("Rename hooks select only SetName and the upstream IPacket sender", InstallRenameHooks);
@@ -118,6 +120,69 @@ static void SolidCellBuild()
         Equal<UnityEngine.GameObject>(null, Grid.Objects[cell, 0], "Solid cell remained empty");
     }
     finally { Grid.Solid[cell] = false; }
+}
+
+static void MoveToHaulingPoint()
+{
+    const int cell = 16;
+    const int layer = (int)ObjectLayer.MovePlacer;
+    var point = new HaulingPoint(cell, "Top");
+    var sibling = new HaulingPoint(cell, "Bottom");
+    MP.UsePeer(1, sibling);
+    void Check(bool allowed, string reason)
+    {
+        bool preview = true;
+        MovePlacerConflict.Preview.Postfix(cell, ref preview);
+        Equal(allowed, preview, "Preview: " + reason);
+        Equal(allowed, MovePlacerConflict.Move.Prefix(cell), "Direct order: " + reason);
+    }
+    try
+    {
+        MP.InSession = false;
+        Grid.Objects[cell, layer] = new UnityEngine.GameObject("HaulingPoint", 293f, point);
+        Check(false, "solo");
+        MP.InSession = true;
+        Grid.Objects[cell, layer] = null;
+        Check(false, "sibling still registered after the top marker was removed");
+        HaulingPointIndex.Current.Unregister(sibling);
+        Check(true, "last marker removed");
+        Grid.Objects[cell, layer] = new UnityEngine.GameObject("MovePickupablePlacer") { MoveOrder = new() };
+        Check(true, "multiple vanilla moves to one destination");
+        bool denied = false;
+        MovePlacerConflict.Preview.Postfix(cell, ref denied);
+        Equal(false, denied, "Vanilla rejection preserved");
+        MP.UsePeer(2);
+        Grid.Objects[cell, layer] = new UnityEngine.GameObject("HaulingPoint", 293f, point);
+        Check(false, "client slot occupied before spawn or during deferred cleanup");
+    }
+    finally
+    {
+        Grid.Objects[cell, layer] = null;
+        MP.InSession = true;
+        MP.UsePeer(1);
+    }
+}
+
+static void BuildOverMove()
+{
+    const int cell = 17;
+    const int layer = (int)ObjectLayer.MovePlacer;
+    var tool = new UnityEngine.GameObject("Preview") { BuildingComponent = new Building { Def = Assets.HaulingPoint } };
+    var placer = new UnityEngine.GameObject("MovePickupablePlacer") { MoveOrder = new() };
+    Grid.Objects[cell, layer] = placer;
+    try
+    {
+        bool allowed = false;
+        string reason = STRINGS.UI.TOOLTIPS.HELP_BUILDLOCATION_OCCUPIED;
+        BuildingDef_IsValidPlaceLocation_HaulingPoint_Patch.Postfix(tool, cell, ref allowed, ref reason);
+        Equal(false, allowed, "Occupied move placer cannot be overridden locally");
+        Equal(false, BuildPacketPatch.Prefix(new BuildPacket(cell, true)), "Received build handled");
+        Equal(placer, Grid.Objects[cell, layer], "Original move placer survived");
+        Grid.Objects[cell, layer] = new UnityEngine.GameObject("HaulingPoint", 293f, new HaulingPoint(cell, "First"));
+        BuildingDef_IsValidPlaceLocation_HaulingPoint_Patch.Postfix(tool, cell, ref allowed, ref reason);
+        Equal(true, allowed, "Hauling points can still stack");
+    }
+    finally { Grid.Objects[cell, layer] = null; }
 }
 
 static void RepeatedVanillaBuild()

@@ -5,10 +5,14 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 - 行为与测试清单：[README.md](README.md)（*In-game test plan* 是逐项验收表）
 - 操作与证据：[MEMORY.md](MEMORY.md)（§3 脚本化实测、§7 已查清的上游行为）
-- 最后更新：2026-12-19
+- 最后更新：2026-12-20
 - 证据该写哪：AGENTS.md *Where evidence goes*
 
 ## 现在（Now）
+
+### 原版移动与搬运点
+
+- `DONE` 2.4.1 修复原版「移动至」与搬运点争用目标格引起的崩溃，已实测单机和双端 LAN（MEMORY §3.16）。
 
 ### OniMutiplayerPatch
 

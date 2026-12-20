@@ -2,7 +2,7 @@
 
 Temporary designations to move exact amounts of solids, liquids, and gases to any spot on the map — a mod for [Oxygen Not Included](https://store.steampowered.com/app/457140/).
 
-This is a fork of DoctorFeelGoodMD's [Move This Here](https://github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods) with native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) via `ONI_Together_API` 0.8.1. Without ONI Together installed, it behaves identically to the original single-player mod.
+This is a fork of DoctorFeelGoodMD's [Move This Here](https://github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods) with native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) via `ONI_Together_API` 0.8.1. Single player works without ONI Together.
 
 > **Note:** Do not enable this mod alongside the original *Move This Here*. Both add the same building and will conflict. This fork uses its own `staticID` (`MoveThisHereMP`) — disable the original mod before enabling this one.
 
@@ -13,6 +13,7 @@ For general ONI Together fixes, see [OniMutiplayerPatch](OniMutiplayerPatch/READ
 The mod adds one temporary building, the **Hauling Point**, designed for fast, precise relocation rather than permanent storage:
 
 - **Free and instant:** Costs no materials, requires no research, builds immediately, can share a cell with other buildings, and can be placed in mid-air.
+- **Vanilla Move To** and Hauling Points share one destination slot. Remove all Hauling Points on a cell before moving an item there. If an item is already on its way, wait for delivery or cancel the move before placing a Hauling Point. Duplicants can still walk to that cell.
 - **Solids, liquids, and gases:** Uses a storage-style filter and Storing chores to collect selected materials. Stored items are one-way and are reclaimed by removing the marker.
 - **Instant drop on removal:** Clicking **Remove** (or using the deconstruct tool) deletes the marker immediately and drops its contents on that cell.
 - **Gram-level capacity:** Adjust maximum capacity down to 1 g (useful for liquid locks). Capacities below 0.1 kg may display as rounded values in ONI's UI, but duplicants still deliver the exact configured amount.
@@ -200,6 +201,8 @@ A hauling point must put a new marker on the target layer. A fresh click can the
 
 ONI Together wraps a client's placement in `HostBroadcastPacket`. The host dispatches it locally and relays it to the other clients. `OnAllModsLoaded` installs the send and receive hooks by signature. An unavailable hook logs a warning and leaves that path to ONI Together.
 
+The vanilla **Move To** tool uses `ObjectLayer.MovePlacer` too. Since 2.4.1, `Movable.CanMoveTo` and `Movable.MoveToLocation` check the slot and the live marker index, covering stacked survivors and direct orders from ONI Together. Local placement and incoming marker packets both respect a pending vanilla `CancellableMove`. A vanilla move requires this component on its destination storage.
+
 The automated suite checks hook selection and runs the production handlers with simulated tools, packets and grid objects. The in-game test plan records the separate LAN checks for placement and replacement.
 
 **Optional compatibility patch.** [OniMutiplayerPatch](OniMutiplayerPatch/README.md) also filters rejected build attempts when installed on its own. It protects completed ordinary tiles from late world updates after a material change and removes stale ONI Together listeners when side screens change targets. MoveThisHere still handles marker placement, settings and removal.
@@ -313,6 +316,12 @@ Each state machine has one owner; change it there rather than re-deriving its st
 ### In-game test plan
 
 Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below cover one Chinese host and one English client unless stated otherwise. Earlier checks apply to the builds tested on their dates.
+
+#### Vanilla Move To
+
+- [x] Reject vanilla item moves onto a Hauling Point, including a stacked survivor, and reject a marker over a pending move. Allow each after the other clears. (2026-12-20, scripted clicks and direct orders in solo play with and without ONI Together.)
+- [x] Reject both conflicts on host and client and verify normal moves sync both ways. (2026-12-20, 2.4.1 LAN with scripted clicks, direct calls and both peers' destination checks.)
+- [x] Update from 2.4.0 through Steam, restart and repeat the crash scenario. (2026-12-20, isolated game profile loaded the Workshop build and rejected the conflicting move.)
 
 #### Stage 7 — placement and names
 

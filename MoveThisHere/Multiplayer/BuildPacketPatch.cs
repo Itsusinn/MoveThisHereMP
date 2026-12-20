@@ -62,7 +62,7 @@ namespace MoveThisHere.Multiplayer
 					return duplicates == null || fields.Layer(__instance) != def.ObjectLayer
 						|| !duplicates.IsRepeat(__instance, def, cell, orientation);
 
-				if (Grid.Solid[cell]) return false;
+				if (Grid.Solid[cell] || MovePlacerConflict.HasMoveOrder(cell)) return false;
 				var elements = new List<Tag> { TagManager.Create("Vacuum") };
 				def.Build(cell, orientation, null, elements, 293.15f, "DEFAULT_FACADE",
 					playsound: false, GameClock.Instance.GetTime());

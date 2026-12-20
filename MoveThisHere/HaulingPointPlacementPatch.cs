@@ -62,10 +62,19 @@ namespace MoveThisHere
             // this takes priority over other failure reasons.
             //
             // 固体格：直接拒绝（砖块、自然固体等），优先于其他失败原因。
-            if (Grid.IsValidCell(cell) && Grid.Solid[cell])
+            if (!Grid.IsValidCell(cell)) return;
+            if (Grid.Solid[cell])
             {
                 __result = false;
                 fail_reason = UI.TOOLTIPS.HELP_BUILDLOCATION_INVALID_CELL;
+                return;
+            }
+
+            // A pending vanilla move owns this slot until delivery or cancellation.
+            if (MovePlacerConflict.HasMoveOrder(cell))
+            {
+                __result = false;
+                fail_reason = UI.TOOLTIPS.HELP_BUILDLOCATION_OCCUPIED;
                 return;
             }
 

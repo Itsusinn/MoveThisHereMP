@@ -33,10 +33,11 @@ namespace UnityEngine
         public Building BuildingComponent;
         public Constructable ConstructableComponent;
         public BuildingComplete CompleteComponent;
+        public CancellableMove MoveOrder;
         public int NetId;
         public T GetComponent<T>() where T : class =>
             (marker as T) ?? (PickupableComponent as T) ?? (Primary as T) ??
-            (BuildingComponent as T) ?? (ConstructableComponent as T) ?? (CompleteComponent as T);
+            (BuildingComponent as T) ?? (ConstructableComponent as T) ?? (CompleteComponent as T) ?? (MoveOrder as T);
         public Tag PrefabID() => new(Material);
         public void SetActive(bool active) { }
     }
@@ -55,6 +56,25 @@ namespace UnityEngine
 }
 
 public enum ObjectLayer { MovePlacer, Building, Replacement, NumLayers }
+public sealed class CancellableMove { }
+public sealed class Movable
+{
+    public bool CanMoveTo(int cell) => throw new NotSupportedException();
+    public void MoveToLocation(int cell) => throw new NotSupportedException();
+}
+
+namespace STRINGS
+{
+    public static class UI
+    {
+        public static class TOOLTIPS
+        {
+            public const string HELP_BUILDLOCATION_OCCUPIED = "occupied";
+            public const string HELP_BUILDLOCATION_INVALID_CELL = "invalid";
+        }
+    }
+}
+
 public enum Orientation { Default, Rotated }
 public record Tag(string Name)
 {
