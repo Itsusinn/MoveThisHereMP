@@ -71,7 +71,7 @@ dotnet build MoveThisHere.sln `
 
 The build assembles a ready-to-use mod folder at `dist/MoveThisHere/` containing `MoveThisHere.dll`, `ONI_Together_API.dll`, `mod.yaml`, `mod_info.yaml`, `preview.png`, `anim/`, and `locales/`. Everything except the two DLLs is copied from `MoveThisHere/ModAssets/`, the single source for the mod's non-code files. `ONI_Together_API.dll` is vendored in `MoveThisHere/lib/` so no external NuGet feed is required.
 
-The independent [OniMutiplayerPatch](OniMutiplayerPatch/README.md) project packages its own DLL and two YAML files in `dist/OniMutiplayerPatch/`. Install each mod from its own folder. Neither requires the other.
+The independent [OniMutiplayerPatch](OniMutiplayerPatch/README.md) project packages its own DLL, two YAML files and a preview in `dist/OniMutiplayerPatch/`. Each mod loads independently from its own folder. On Steam, [MoveThisHereMP](https://steamcommunity.com/sharedfiles/filedetails/?id=3851614451) lists [OniMutiplayerPatch](https://steamcommunity.com/sharedfiles/filedetails/?id=3858840375) as a required item.
 
 Running with `-Test` builds both mods and executes three test suites.
 

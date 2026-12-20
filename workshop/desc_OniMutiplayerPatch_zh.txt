@@ -1,4 +1,4 @@
-[h1]OniMutiplayerPatch[/h1]
+[h1]缺氧联机修复补丁[/h1]
 
 这是为 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126]ONI Together[/url] 制作的社区补丁，修复普通建筑在联机时可能遇到的三个问题。可以独立使用，也可以与「随心搬运（联机版）」一起启用。
 

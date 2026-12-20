@@ -2,6 +2,8 @@
 
 一款提升游戏体验的精准搬运工具，可让复制人将指定数量的固体、液体和气体搬运到地图上的任意位置，现已原生支持 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126]ONI Together[/url] 联机。
 
+[b]联机必装[/b]　主机和所有客户端都要订阅并启用 [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3858840375]缺氧联机修复补丁（OniMutiplayerPatch）[/url]。单机无需安装补丁。
+
 本 mod 是 DoctorFeelGoodMD 原作 [b]Move This Here[/b] 的联机版分支。未安装 ONI Together 时，行为与原版单机 mod 完全一致。
 
 [b]重要提示：请勿与原版 Move This Here 同时启用。[/b]两者添加的是同一个建筑，同时启用会产生冲突。
@@ -30,7 +32,7 @@
 [/list]
 
 [h2]联机支持（ONI Together）[/h2]
-安装 ONI Together 后，所有玩家必须使用相同版本的 [b]ONI Together[/b] 和[b]本 mod[/b]。
+联机前，请确认所有玩家都已启用 [b]ONI Together[/b]、[b]缺氧联机修复补丁[/b]和[b]随心搬运（联机版）[/b]，且每个模组的版本在各端一致。
 
 [b]已同步内容：[/b]
 [list]
