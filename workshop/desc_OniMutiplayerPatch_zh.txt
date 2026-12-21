@@ -14,4 +14,4 @@
 
 补丁不添加建筑或存档数据。如果客户端在安装前已经缺砖，请重新加入主机，从主机存档刷新地图。
 
-[url=https://github.com/Itsusinn/MoveThisHereMP/tree/main/OniMutiplayerPatch]源代码与测试记录[/url]
+欢迎在下方评论区反馈问题和建议。

@@ -14,4 +14,4 @@ Enable ONI Together and OniMutiplayerPatch on the host and all clients, then res
 
 The patch adds no buildings or save data. If a tile was already missing on a client, rejoin from the host's save to refresh the colony.
 
-[url=https://github.com/Itsusinn/MoveThisHereMP/tree/main/OniMutiplayerPatch]Source and test notes[/url]
+Feedback and bug reports are welcome in the comments below.

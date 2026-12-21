@@ -58,7 +58,7 @@
 
 [h2]致谢与反馈[/h2]
 [list]
-[*]原版作者 [b]DoctorFeelGoodMD[/b]（MIT 许可）：[url=https://github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods]github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods[/url]
-[*]联机版源码仓库：[url=https://github.com/Itsusinn/MoveThisHereMP]github.com/Itsusinn/MoveThisHereMP[/url]
+[*]原版作者 [b]DoctorFeelGoodMD[/b]（MIT 许可）。
+[*]联机版分支制作：Itsusinn。
 [/list]
-欢迎在 GitHub 或下方评论区反馈问题和建议。
+欢迎在下方评论区反馈问题和建议。

@@ -58,7 +58,7 @@ Before joining, make sure everyone has [b]ONI Together[/b], [b]OniMutiplayerPatc
 
 [h2]Credits & Feedback[/h2]
 [list]
-[*]Original mod by [b]DoctorFeelGoodMD[/b] (MIT License): [url=https://github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods]github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods[/url]
-[*]Multiplayer fork source code: [url=https://github.com/Itsusinn/MoveThisHereMP]github.com/Itsusinn/MoveThisHereMP[/url]
+[*]Original mod by [b]DoctorFeelGoodMD[/b] (MIT License).
+[*]Multiplayer fork by Itsusinn.
 [/list]
-Bug reports and suggestions are welcome on GitHub or in the comments below.
+Bug reports and suggestions are welcome in the comments below.
