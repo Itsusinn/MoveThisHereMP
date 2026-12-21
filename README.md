@@ -285,7 +285,7 @@ ONI Together 0.8.2 sends a `UserNameableChangePacket` from the `UserNameable.Set
 
 #### 5. Stored contents
 
-ONI Together's per-item `StorageItemPacket` is not usable for marker contents: it is addressed by the item's NetId and can arrive before that item's spawn packet, so the receiver queues and then drops it (MEMORY §7.3). The mod sends `HaulingPointStoragePacket` with the marker's whole contents whenever its storage changes, and answers a `Request = true` packet with the same snapshot. Each item carries the host's NetId, so the client adopts the object it already has under that id — including a stale ground copy left where the item was picked up — instead of spawning a second, differently numbered stack.
+ONI Together's per-item `StorageItemPacket` is not usable for marker contents: it is addressed by the item's NetId and can arrive before that item's spawn packet, so the receiver queues and then drops it (AGENTS.md §7.3). The mod sends `HaulingPointStoragePacket` with the marker's whole contents whenever its storage changes, and answers a `Request = true` packet with the same snapshot. Each item carries the host's NetId, so the client adopts the object it already has under that id — including a stale ground copy left where the item was picked up — instead of spawning a second, differently numbered stack.
 
 The host is the only writer: a client's local contents are replaced by the host's snapshot when the client joins (a ticker asks once per marker) and after any local store, because duplicants run on the host. Applying a snapshot removes the client's items without dropping them in the world and respawns the listed ones, so contents, fill meter and Auto-Drop agree with the host. ONI Together's item packet is skipped for hauling points, which also removes the `queued pending removal` log noise those deliveries used to produce.
 
@@ -347,7 +347,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 4. **Unknown session role:** if ONI Together reports neither host nor client (API drift), the peer is treated as a client and one `[MoveThisHere/MP]` warning is logged. On a host this disables Auto-Drop and removal for that session.
 5. **`Lookup failed` log lines are ONI Together's, not this mod's:** in a session ONI Together periodically logs `[Registry] Lookup failed ... NetId ... not found` for network ids that exist on one peer only (entity spawn / net-id reconciliation gaps). Hauling points are not among them: a marker's NetId is deterministic (cell + prefab + object layer), removal unregisters it, and this mod's cell + name despawn packet removes the client copy. Running the same session with this mod disabled reproduces the same ids and rate, so treat the lines as log noise; they do not indicate a marker that went missing on the other peer.
 6. **`Target is null on SliderPatch->ShouldRoundValue` log lines are ONI Together's:** its single-slider hook is installed for every building panel and is never removed, so a hook whose marker was deleted logs this line the next time any slider is released. The capacity value is not affected, and hauling points no longer send that generic slider packet at all.
-7. **Stored contents are host-authoritative:** a client's contents are replaced by the host's snapshot when it joins and after any local store (duplicants run on the host, so a client cannot author contents). A manual hard sync produces the same result. ONI Together's per-item `StorageItemPacket` is ignored for hauling points; the mod's `HaulingPointStoragePacket` owns them. Verified 2026-12-07 (MEMORY §7.3).
+7. **Stored contents are host-authoritative:** a client's contents are replaced by the host's snapshot when it joins and after any local store (duplicants run on the host, so a client cannot author contents). A manual hard sync produces the same result. ONI Together's per-item `StorageItemPacket` is ignored for hauling points; the mod's `HaulingPointStoragePacket` owns them. Verified 2026-12-07 (AGENTS.md §7.3).
 
 ### In-game test plan
 
@@ -364,7 +364,7 @@ Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below
 - [x] Place from either peer, stack on an occupied cell and reject repeated drag events and solid tiles. (2026-12-19, `hp build`, scene scans and LAN dumps.)
 - [x] Drag ordinary tiles with repeated events and confirm one blueprint per cell. (2026-12-19, `hp vbuild` and `hp vcount` on both peers.)
 - [x] Queue a different material over an existing tile. (2026-12-19, both peers saw the original tile and the replacement blueprint.)
-- [ ] Keep the new tile on both peers with ONI Together alone. (2026-12-19, client lost the tile even with MoveThisHere disabled. See MEMORY §3.14.)
+- [ ] Keep the new tile on both peers with ONI Together alone. (2026-12-19, client lost the tile even with MoveThisHere disabled. See AGENTS.md §3.14.)
 - [x] Keep the new tile on both peers with [OniMutiplayerPatch](OniMutiplayerPatch/README.md) enabled. (2026-12-19, both replacement directions with and without MoveThisHere.)
 - [x] Mixed languages use the same numbered names. Rename both ways, reject duplicates, remove and rebuild without changing the sibling. (2026-12-19, LAN patch logs, `hp list` and `hp dump`.)
 - [x] Preserve localized names, a name equal to the building title and a custom `HaulingPoint #1` on rejoin and reload. Skip reserved numbers on placement. (2026-12-19, LAN save transfer and fresh host.)
@@ -392,7 +392,7 @@ Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below
 - [x] Client removes two stacked markers within a second. Both disappear and each item drops once. (2026-12-19, paired ground-item dumps including mass and NetId.)
 - [x] Auto-Drop keeps a marker at 98% and removes it on both peers at 99%. (2026-12-19, running simulation and host fills.)
 - [x] Auto-Spill off drops a liquid item, on releases it into the world. (2026-12-07, LAN world dumps.)
-- [x] Remove a marker holding an item hauled from elsewhere without leaving a ghost at the source. (2026-12-08, LAN item and NetId comparison, MEMORY §3.13.)
+- [x] Remove a marker holding an item hauled from elsewhere without leaving a ghost at the source. (2026-12-08, LAN item and NetId comparison, AGENTS.md §3.13.)
 - [x] Settings, new markers and stored contents survive a save, host restart and client rejoin. Client-local stores revert to the host's contents. (2026-12-19, LAN dumps and readbacks.)
 - [x] With ONI Together disabled, verify localized numbering, stacked placement, rename, capacity, toggles, filters, copy, fill and removal with no multiplayer log messages. (2026-12-19, Chinese solo run and English numbering check.)
 

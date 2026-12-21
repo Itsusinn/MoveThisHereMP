@@ -191,7 +191,7 @@ namespace MoveThisHere.Multiplayer
 	///
 	/// ONI Together's own StorageItemPacket is not enough: it describes one item by
 	/// NetId and arrives before the item's spawn packet, so the receiver drops it
-	/// (MEMORY §7.3). This packet carries what the marker holds, so the receiver can
+	/// (AGENTS.md §7.3). This packet carries what the marker holds, so the receiver can
 	/// rebuild exactly that instead of guessing from delivery events.
 	///
 	/// Request = true : client asking the host for the current contents (sent when a

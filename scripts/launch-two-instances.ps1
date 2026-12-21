@@ -17,7 +17,7 @@
     -KleiRoot the game writes to that profile instead of Documents\Klei.
 
 .EXAMPLE
-    .\scripts\launch-two-instances.ps1 -SavePath "$env:USERPROFILE\Documents\Klei\OxygenNotIncluded\cloud_save_files\76561198281338889\测试\测试.sav"
+    .\scripts\launch-two-instances.ps1 -SavePath "$env:USERPROFILE\Documents\Klei\OxygenNotIncluded\cloud_save_files\<steam-id>\测试\测试.sav"
 
 .EXAMPLE
     .\scripts\launch-two-instances.ps1 -SavePath <save> -Loss 0.1 -KleiRoot "$env:TEMP\mth_profile"

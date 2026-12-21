@@ -7,7 +7,7 @@ namespace MoveThisHere.Multiplayer
 	/// Host-side half of the contents sync: every store or removal on a hauling point's
 	/// storage broadcasts the marker's whole contents. ONI Together's per-item packet is
 	/// not usable for this (it is addressed by item NetId and arrives before the item's
-	/// spawn packet, so receivers drop it - MEMORY §7.3).
+	/// spawn packet, so receivers drop it - AGENTS.md §7.3).
 	///
 	/// On a client a local store cannot happen from normal play (duplicants run on the
 	/// host); if one does, ask the host so its authoritative contents replace the local

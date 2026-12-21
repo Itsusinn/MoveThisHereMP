@@ -8,7 +8,7 @@ namespace MoveThisHere.Multiplayer
 	/// <summary>
 	/// ONI Together's StorageItemPacket is addressed by item NetId and can arrive
 	/// before that item's spawn packet, in which case the receiver queues it for a
-	/// removal that never happens (MEMORY §7.3). <see cref="HaulingPointStoragePacket"/>
+	/// removal that never happens (AGENTS.md §7.3). <see cref="HaulingPointStoragePacket"/>
 	/// owns the contents of these markers, so the per-item packet is skipped for them
 	/// instead of double-adding or logging a pending removal.
 	/// </summary>

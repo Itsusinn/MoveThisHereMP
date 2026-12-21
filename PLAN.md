@@ -1,10 +1,10 @@
 # PLAN.md
 
 MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做。
-状态词：`TODO` / `DOING` / `DONE` / `BLOCKED`。完成一项就更新这里，结论写回 `README.md` 或 `MEMORY.md`；这里只放状态和链接，不复制证据。
+状态词：`TODO` / `DOING` / `DONE` / `BLOCKED`。完成一项就更新这里，结论写回 `README.md` 或 `AGENTS.md`；这里只放状态和链接，不复制证据。
 
 - 行为与测试清单：[README.md](README.md)（*In-game test plan* 是逐项验收表）
-- 操作与证据：[MEMORY.md](MEMORY.md)（§3 脚本化实测、§7 已查清的上游行为）
+- 操作与证据：[AGENTS.md](AGENTS.md)（§3 脚本化实测、§7 已查清的上游行为）
 - 最后更新：2026-12-20
 - 证据该写哪：AGENTS.md *Where evidence goes*
 
@@ -12,26 +12,26 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 ### 原版移动与搬运点
 
-- `DONE` 2.4.1 修复原版「移动至」与搬运点争用目标格引起的崩溃，已实测单机和双端 LAN（MEMORY §3.16）。
+- `DONE` 2.4.1 修复原版「移动至」与搬运点争用目标格引起的崩溃，已实测单机和双端 LAN（AGENTS.md §3.16）。
 
 ### 桌面 Steam 发布
 
-- `DONE` `just release` 构建、测试、发布 MoveThisHere 并回读校验，2.4.1 已发布（MEMORY §10.5）。
+- `DONE` `just release` 构建、测试、发布 MoveThisHere 并回读校验，2.4.1 已发布（AGENTS.md §10.5）。
 
 ### SteamCMD
 
-- `DONE` 两个现有条目支持构建、生成 VDF、下载比对和按需更新。线上校验及相同内容跳过上传已实测（MEMORY §10.3）。
-- `DONE` 贡献者使用桌面 Steamworks 更新 MoveThisHereMP 并回读，已切换为目录格式（MEMORY §10.4）。
-- `DONE` 游戏从 Steam 订阅目录重装并加载目录格式的 2.4.1（MEMORY §3.16）。
+- `DONE` 两个现有条目支持构建、生成 VDF、下载比对和按需更新。线上校验及相同内容跳过上传已实测（AGENTS.md §10.3）。
+- `DONE` 贡献者使用桌面 Steamworks 更新 MoveThisHereMP 并回读，已切换为目录格式（AGENTS.md §10.4）。
+- `DONE` 游戏从 Steam 订阅目录重装并加载目录格式的 2.4.1（AGENTS.md §3.16）。
 - `TODO` 验证 SteamCMD 登录后的下载与写入。
 
 ### OniMutiplayerPatch
 
-- `DONE` 独立打包，修复拖建无效发包、侧屏旧回调累积、普通 Tile 换材完工后客机缺砖。验证独立运行及与 MoveThisHere 2.4.0 联用（[测试清单](OniMutiplayerPatch/README.md)、MEMORY §3.15）。
-- `DONE` 1.0.0 已独立发布，MoveThisHereMP 的工坊必需物品已包含该补丁（MEMORY §10.2）。
+- `DONE` 独立打包，修复拖建无效发包、侧屏旧回调累积、普通 Tile 换材完工后客机缺砖。验证独立运行及与 MoveThisHere 2.4.0 联用（[测试清单](OniMutiplayerPatch/README.md)、AGENTS.md §3.15）。
+- `DONE` 1.0.0 已独立发布，MoveThisHereMP 的工坊必需物品已包含该补丁（AGENTS.md §10.2）。
 - `DONE` 补丁工坊简中名改为「缺氧联机修复补丁」，随心搬运的中英文简介已注明联机依赖并链接到补丁。
-- `TODO` 有可用的整数滑块目标后补做实机重绑和改值。目前仅模拟覆盖（MEMORY §3.15）。
-- `TODO` 复查普通砖拆除后返料的落点与时序，比较连续多格快照和同一 NetId（MEMORY §3.15）。
+- `TODO` 有可用的整数滑块目标后补做实机重绑和改值。目前仅模拟覆盖（AGENTS.md §3.15）。
+- `TODO` 复查普通砖拆除后返料的落点与时序，比较连续多格快照和同一 NetId（AGENTS.md §3.15）。
 
 ### 串行重构
 
@@ -41,19 +41,19 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 4. `DONE` 按格和名称独立同步物资筛选，主机确认整组标签，加入和重连补拉。协议升级至 2.3.0（README *Material filters*）。
 5. `DONE` 容量和三个开关按字段合并，复制设置提交整组，主机广播生效值。协议升级至 2.4.0（README *Settings*）。
 6. `DONE` 按存档实例和格子登记搬运点，读档时提前登记，按格查询和编号，补拉遍历登记快照。模拟回归覆盖重建、重载、三端隔离和规模检查（README *Names*、*Material filters*）。
-7. `DONE` 双语双实例、重连、读档与单机回归，核实验收清单（README *Stage 7*、MEMORY §3.14）。未覆盖的场景单列如下。
+7. `DONE` 双语双实例、重连、读档与单机回归，核实验收清单（README *Stage 7*、AGENTS.md §3.14）。未覆盖的场景单列如下。
 
 - `TODO` 第二客户端同时在场的广播、筛选树整类选择与面板刷新，精确控制首次广播与待发送编辑之间的交错。
 - `TODO` 无名点与编号点混合读档，同进程回主菜单后切换到复用同一地址的另一存档。
 
 ### 建造补丁现状
 
-- `DONE` 双端下单、重复拖动去重、普通砖块换材蓝图、同格叠放、占用格与固体格（MEMORY §3.14）。
-- `TODO` 待 ONI Together 修复普通砖块换材后，禁用独立补丁重测上游（MEMORY §3.14、§3.15）。
+- `DONE` 双端下单、重复拖动去重、普通砖块换材蓝图、同格叠放、占用格与固体格（AGENTS.md §3.14）。
+- `TODO` 待 ONI Together 修复普通砖块换材后，禁用独立补丁重测上游（AGENTS.md §3.14、§3.15）。
 
 ## P2 验收项
 
-- [x] Auto-Bottle 取用来源标签、复制设置、Auto-Spill、保存重载和重连（MEMORY §3.10、§3.14）。
+- [x] Auto-Bottle 取用来源标签、复制设置、Auto-Spill、保存重载和重连（AGENTS.md §3.10、§3.14）。
 - [ ] 实际观察关闭 Auto-Bottle 后复制人跳过液体和气体手压泵，覆盖直接设置和复制设置。
 - [ ] 安装 Blueprints 后验证蓝图应用时本地开关和取用来源，联机同步仍按 README 已知限制 3 处理。
 
@@ -61,16 +61,16 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 | 项 | 结果 | 证据 |
 |---|---|---|
-| `P0` `Lookup failed` 刷屏 | 归因 ONI Together，非本模组；不改上游、不抑制 | MEMORY §7.1 |
-| `P1` 容量双路径 | 容量改为本模组唯一写入方，上游滑块包对搬运点抑制 | MEMORY §7.2 |
-| `P1` 同格拆除误删幸存者 | 客户端过滤上游 cell + layer 广播，主机按 cell + name 补发 | MEMORY §7.4 |
-| `P1` 存量不同步 | 新增 host 权威 `HaulingPointStoragePacket`：存储变化广播、请求应答、加入补拉；客机本地存储被主机快照覆盖；`mod_info.yaml` → 2.1.0 | MEMORY §3.9、§7.3 |
-| `P1` 掉落物 NetId / 旧格幽灵 | 存储包带物品 NetId，客机按 NetId 接管旧对象；拆除包带主机掉落后的该格快照，客机按 NetId 接管或重建；`mod_info.yaml` → 2.2.0 | MEMORY §3.12、§3.13 |
-| `P2` 剩余验收五项 | 重连持久化与期间新增点、Auto-Spill 装瓶 vs 倾泻、Auto-Bottle 过滤器、复制设置同步；harness 新增 `tags`/`copy`/prefab `fill` | MEMORY §3.10 |
-| `P2` 单机回归（无 ONI Together） | 禁用后 `role=Solo`，build/设置/填充/复制/拆除全可用，日志 0 条 `[MoveThisHere/MP]` | MEMORY §3.11 |
-| `P2` 脚本化验收五项 | 同格堆叠、同名拒绝、实心格、0.2 s 并发改容量、拖一排（含同格重复拖拽），双端一致 | MEMORY §3.8 |
-| `P2` 已验证子集 | world transfer 带出全部点、容量 / 开关同步、Remove、Auto-Drop、dump diff | MEMORY §3.6 |
-| `P3` 双实例脚本 | `launch-two-instances.ps1`、`harness.ps1`、模组侧 `Dev/` harness | MEMORY §3.6 |
+| `P0` `Lookup failed` 刷屏 | 归因 ONI Together，非本模组；不改上游、不抑制 | AGENTS.md §7.1 |
+| `P1` 容量双路径 | 容量改为本模组唯一写入方，上游滑块包对搬运点抑制 | AGENTS.md §7.2 |
+| `P1` 同格拆除误删幸存者 | 客户端过滤上游 cell + layer 广播，主机按 cell + name 补发 | AGENTS.md §7.4 |
+| `P1` 存量不同步 | 新增 host 权威 `HaulingPointStoragePacket`：存储变化广播、请求应答、加入补拉；客机本地存储被主机快照覆盖；`mod_info.yaml` → 2.1.0 | AGENTS.md §3.9、§7.3 |
+| `P1` 掉落物 NetId / 旧格幽灵 | 存储包带物品 NetId，客机按 NetId 接管旧对象；拆除包带主机掉落后的该格快照，客机按 NetId 接管或重建；`mod_info.yaml` → 2.2.0 | AGENTS.md §3.12、§3.13 |
+| `P2` 剩余验收五项 | 重连持久化与期间新增点、Auto-Spill 装瓶 vs 倾泻、Auto-Bottle 过滤器、复制设置同步；harness 新增 `tags`/`copy`/prefab `fill` | AGENTS.md §3.10 |
+| `P2` 单机回归（无 ONI Together） | 禁用后 `role=Solo`，build/设置/填充/复制/拆除全可用，日志 0 条 `[MoveThisHere/MP]` | AGENTS.md §3.11 |
+| `P2` 脚本化验收五项 | 同格堆叠、同名拒绝、实心格、0.2 s 并发改容量、拖一排（含同格重复拖拽），双端一致 | AGENTS.md §3.8 |
+| `P2` 已验证子集 | world transfer 带出全部点、容量 / 开关同步、Remove、Auto-Drop、dump diff | AGENTS.md §3.6 |
+| `P3` 双实例脚本 | `launch-two-instances.ps1`、`harness.ps1`、模组侧 `Dev/` harness | AGENTS.md §3.6 |
 
 全部完成于 2026-12-07；掉落物同步补于 2026-12-08。
 
