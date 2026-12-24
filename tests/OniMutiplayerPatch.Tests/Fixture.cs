@@ -3,12 +3,6 @@ using UnityEngine;
 
 namespace HarmonyLib
 {
-    public class CodeInstruction(System.Reflection.Emit.OpCode code, object value)
-    {
-        public System.Reflection.Emit.OpCode opcode = code;
-        public object operand = value;
-    }
-
     public class HarmonyMethod
     {
         public HarmonyMethod(Type owner, string name)
@@ -38,45 +32,12 @@ namespace KMod
 
 namespace UnityEngine
 {
-    public class GameObject
-    {
-        internal BuildingComplete Building;
-        internal SimCellOccupier Occupier;
-        public T GetComponent<T>() where T : class => Building as T ?? Occupier as T;
-    }
-    public record struct Vector3(int Cell);
+    public class GameObject { }
     public static class Debug
     {
         public static void Log(string message) { }
         public static void LogWarning(string message) => throw new Exception(message);
     }
-}
-
-class Grid
-{
-    public static readonly GameObject[,] Objects = new GameObject[2, 3];
-    public static bool IsValidCell(int cell) => cell >= 0 && cell < 2;
-    public static int PosToCell(Vector3 pos) => pos.Cell;
-}
-class TileConfig { public const string ID = "Tile"; }
-class SimCellOccupier { public bool doReplaceElement = true; }
-class BuildingComplete { public BuildingDef Def = new(); }
-class SimMessages
-{
-    public enum ReplaceType { Replace, Other }
-    public static int Calls;
-    public static void ModifyCell(int cell, ushort element, float temperature, float mass, byte disease,
-        int count, ReplaceType mode, bool displace, int callback) => Calls++;
-}
-enum Orientation { Neutral, R90 }
-enum ObjectLayer { Building, Wire, FoundationTile }
-class BuildingDef { public string PrefabID = "Tile"; public ObjectLayer ObjectLayer = ObjectLayer.Building; }
-class BuildTool
-{
-    public BuildingDef def = new();
-    public Orientation GetBuildingOrientation => Orientation.Neutral;
-    private void TryBuild(int cell) { }
-    private void PostProcessBuild(bool instant, Vector3 pos, GameObject built) { }
 }
 
 class KSlider { public event Action onReleaseHandle; public void Release() => onReleaseHandle?.Invoke(); }
@@ -102,22 +63,6 @@ class SingleCheckboxSideScreen
 namespace ONI_Together.Networking
 {
     static class MultiplayerSession { public static bool InActiveSession { get; set; } }
-    static class PacketSender { public static void SendToAllOtherPeers(Packets.Architecture.IPacket packet) { } }
-    namespace Packets.Architecture { interface IPacket { } }
-    namespace Packets.Tools.Build
-    {
-        class BuildPacket : Architecture.IPacket
-        {
-            public int Cell = 17;
-            public string PrefabID = "Tile";
-            public Orientation Orientation = Orientation.Neutral;
-            public ObjectLayer ObjectLayer = ObjectLayer.Building;
-        }
-    }
-    namespace Packets.World
-    {
-        static class WorldUpdatePacket { public static void OnDispatched() { } }
-    }
 }
 
 // Reproduce the upstream pattern of capturing a different target each time.

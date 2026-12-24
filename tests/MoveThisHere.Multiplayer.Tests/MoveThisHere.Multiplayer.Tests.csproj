@@ -9,10 +9,9 @@
     <Compile Include="../../MoveThisHere/HaulingPointPlacementPatch.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/MovePlacerConflict.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/Build*Patch.cs" LinkBase="Production" />
-    <Compile Include="../../MoveThisHere/Multiplayer/BuildPacketFields.cs" LinkBase="Production" />
-    <Compile Include="../../MoveThisHere/Multiplayer/UpstreamBuildDedup.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/UpstreamPacketSender.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/UpstreamDeconstructPatch.cs" LinkBase="Production" />
+    <Compile Include="../../MoveThisHere/Multiplayer/UpstreamLifecyclePatch.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointNames.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointIndex.cs" LinkBase="Production" />
     <Compile Include="../../MoveThisHere/Multiplayer/HaulingPointNet.cs" LinkBase="Production" />

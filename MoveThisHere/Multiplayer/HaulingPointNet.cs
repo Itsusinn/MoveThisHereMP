@@ -268,6 +268,79 @@ namespace MoveThisHere.Multiplayer
 			point.Filters.ForgetConfirmation();
 		}
 
+		/// <summary>Host: announce a newly spawned marker to every client.</summary>
+		public static void BroadcastSpawn(HaulingPoint point)
+		{
+			if (!MP.InSession || MP.Role != SessionRole.Host || point == null || point.Removing) return;
+
+			var packet = new HaulingPointSpawnPacket
+			{
+				Cell = Grid.PosToCell(point),
+				Key = NameOf(point),
+				Capacity = point.GetSliderValue(0),
+				SelfDestruct = point.WillSelfDestruct,
+				Spill = point.willSpill,
+				AllowBottle = point.allowManualPumpingStationFetching,
+			};
+			try { PacketSenderAPI.SendToAllClients(packet, PacketSendMode.Reliable); }
+			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] BroadcastSpawn failed: " + e); }
+		}
+
+		/// <summary>
+		/// Client: create a marker announced by the host, or adopt the locally
+		/// spawned pending copy if this peer was the author of the placement.
+		/// </summary>
+		public static void ApplySpawn(HaulingPointSpawnPacket packet)
+		{
+			if (!MP.InSession || MP.Role != SessionRole.Client || packet == null ||
+				!Grid.IsValidCell(packet.Cell) || string.IsNullOrEmpty(packet.Key)) return;
+
+			string key = packet.Key;
+			bool wasApplying = MP.Applying;
+			MP.Applying = true;
+			try
+			{
+				var point = Find(packet.Cell, key);
+				if (point == null)
+				{
+					foreach (var candidate in HaulingPointIndex.At(packet.Cell))
+					{
+						if (candidate == null || !candidate.PendingHostSpawn) continue;
+						point = candidate;
+						break;
+					}
+				}
+
+				if (point == null)
+				{
+					var def = Assets.GetBuildingDef(HaulingPointConfig.Id);
+					if (def == null) return;
+					var built = def.Build(packet.Cell, Orientation.Neutral, null,
+						new List<Tag> { TagManager.Create("Vacuum") }, 293.15f,
+						"DEFAULT_FACADE", false, GameClock.Instance.GetTime());
+					point = built != null ? built.GetComponent<HaulingPoint>() : null;
+					if (point == null) return;
+					HaulingPointIndex.Current?.Register(point);
+				}
+
+				point.PendingHostSpawn = false;
+				var named = point.GetComponent<UserNameable>();
+				if (named != null && NameOf(point) != key)
+				{
+					HaulingPointRenamePatch.SetLocalName(named, key);
+					ResetAddress(point);
+				}
+
+				if (point.ApplyNetworkState(packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle))
+					RefreshSideScreenIfOpen(point);
+			}
+			catch (Exception e)
+			{
+				Debug.LogWarning("[MoveThisHere/MP] ApplySpawn failed: " + e);
+			}
+			finally { MP.Applying = wasApplying; }
+		}
+
 		/// <summary>Client side: ask the host to remove it, do nothing locally yet.</summary>
 		public static void RequestDespawn(HaulingPoint point)
 		{

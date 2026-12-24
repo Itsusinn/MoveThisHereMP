@@ -32,6 +32,11 @@ Run("State packet with bottle delivery enabled", () => CheckPacket(
     "00 00 00 00 00 00 40 9C 46 00 00 01 00 00 00 00 00 00 00 00 0F",
     packet => (packet.Cell, packet.Key, packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
 
+Run("Spawn broadcast carries the host name and initial settings", () => CheckPacket(
+    new HaulingPointSpawnPacket { Cell = 7, Key = "A", Capacity = 123.5f, SelfDestruct = true, Spill = false, AllowBottle = true },
+    "07 00 00 00 01 41 00 00 F7 42 01 00 01",
+    packet => (packet.Cell, packet.Key, packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle)));
+
 Run("Despawn request", () => CheckPacket(
     new HaulingPointDespawnPacket { Cell = 2, Key = "#2", Sender = 0x1020304050607080, Request = true },
     "02 00 00 00 02 23 32 80 70 60 50 40 30 20 10 01 00 00 00 00",

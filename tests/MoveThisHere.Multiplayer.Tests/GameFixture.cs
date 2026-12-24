@@ -75,7 +75,7 @@ namespace STRINGS
     }
 }
 
-public enum Orientation { Default, Rotated }
+public enum Orientation { Neutral, Default, Rotated }
 public record Tag(string Name)
 {
     public override string ToString() => Name;
@@ -357,6 +357,7 @@ namespace MoveThisHere
         internal FilterSync Filters;
         public bool isSpawned = true;
         public bool Removing;
+        public bool PendingHostSpawn;
         public readonly DeconstructableHaulingPoint Removal = new();
         public readonly Storage StorageData = new();
         public readonly KSelectable Selectable = new();
@@ -466,26 +467,6 @@ namespace ONI_Together.Networking.Packets.World.Buildings
         public int NetId = netId;
         public string NewName = newName;
         public void OnDispatched() => throw new NotSupportedException();
-        public void Serialize(BinaryWriter writer) => throw new NotSupportedException();
-        public void Deserialize(BinaryReader reader) => throw new NotSupportedException();
-    }
-}
-
-namespace ONI_Together.Networking.Packets.Tools.Build
-{
-    // Keep the private field names/types and the dispatch signature used by the real hooks.
-    public class BuildPacket(int cell, bool instantBuild, BuildingDef def = null) : IPacket
-    {
-        private readonly string PrefabID = (def ?? Assets.HaulingPoint).PrefabID;
-        private readonly int Cell = cell;
-        private bool InstantBuild = instantBuild;
-        private readonly List<string> MaterialTags = ["SandStone"];
-        public Orientation Orientation = Orientation.Default;
-        public ObjectLayer ObjectLayer = (def ?? Assets.HaulingPoint).ObjectLayer;
-        public bool IsInstant => InstantBuild;
-        public string Material { set => MaterialTags[0] = value; }
-        public void OnDispatched() => throw new NotSupportedException();
-        public void OnDispatched(int unused) => throw new NotSupportedException();
         public void Serialize(BinaryWriter writer) => throw new NotSupportedException();
         public void Deserialize(BinaryReader reader) => throw new NotSupportedException();
     }

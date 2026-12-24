@@ -38,16 +38,18 @@ namespace MoveThisHere
                 Debug.LogWarning("[MoveThisHere/MP] packet registration failed: " + e);
             }
 
-            // Take over ONI Together's BuildPacket for hauling points so a cell
-            // shared with another building is not rejected by its validation.
-            BuildPacketPatch.Apply(harmony);
+            // Placement validation and instant-build material normalisation live on
+            // BuildingDef.Build/Instantiate. ONI Together's building lifecycle is keyed
+            // by cell + layer and cannot represent stacked markers, so keep markers out
+            // of it and broadcast marker spawns with HaulingPointSpawnPacket ourselves.
+            UpstreamLifecyclePatch.Apply(harmony);
             HaulingPointRenamePatch.Apply(harmony);
             HaulingPointFilterPatch.Apply(harmony);
             // Keep HaulingPointStatePacket the only writer of the capacity slider;
             // ONI Together's generic slider path duplicates it (see the patch file).
             HaulingPointSliderPatch.Apply(harmony);
-            // Our removal is addressed by cell + name; ONI Together's cell + layer
-            // deconstruct broadcast deletes the wrong marker on a stacked cell.
+            // Announce host clean-up by cell + name: two stacked markers share the
+            // MovePlacer slot and NetId that upstream lifecycle removal uses.
             UpstreamDeconstructPatch.Apply(harmony);
             // Contents are sent as a whole marker state; the per-item packet is dropped
             // on receivers whenever it arrives before the item's spawn packet.

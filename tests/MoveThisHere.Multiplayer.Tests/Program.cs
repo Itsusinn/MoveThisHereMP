@@ -2,30 +2,18 @@ using MoveThisHere;
 using MoveThisHere.Dev;
 using MoveThisHere.Multiplayer;
 using ONI_Together_API.Networking;
-using ONI_Together.Networking.Packets.Tools.Build;
 using ONI_Together.Networking.Packets.World.Buildings;
 using ONI_Together.Networking.Packets.World;
 using ONI_Together.Networking.Packets.Architecture;
 using HarmonyLib;
 
 var failures = 0;
-Run("Build hooks select the exact upstream signatures", InstallBuildHooks);
-Run("Only the current BuildPacket can be filtered", ScopedBuildPackets);
-Run("Nested builds restore placement evidence after exceptions", NestedBuilds);
-Run("Nested marker placements belong only to the inner call", NestedMarkers);
-Run("Solo placement and dispatch are untouched", SoloBuild);
-Run("A marker on an occupied cell ignores the packet instant flag", OccupiedCell);
-Run("Instant and replacement builds are sent and legitimate tile replacement is allowed", VanillaReplacement);
-Run("Repeated TryBuild does not create a remote marker", RepeatedBuild);
-Run("A new marker on a cell with an existing marker is sent", StackedBuild);
-Run("A repeated vanilla TryBuild sends no packet", RepeatedVanillaBuild);
-Run("A queued vanilla placement is still sent", QueuedVanillaBuild);
-Run("Duplicate incoming vanilla build orders are skipped", DuplicateVanillaPackets);
-Run("A solid cell is rejected locally and on the receiving peer", SolidCellBuild);
 Run("Move To rejects a hauling point before picking a storage proxy", MoveToHaulingPoint);
-Run("A pending move prevents local and received markers from replacing its placer", BuildOverMove);
-Run("Local and remote markers both use Vacuum", PlacementMaterial);
-Run("Native instant build uses the same material and temperature", InstantPlacementMaterial);
+Run("A pending move prevents local markers from replacing its placer", BuildOverMove);
+Run("Local marker build normalizes material and temperature", PlacementMaterial);
+Run("Instant build material and temperature stay normalized", InstantPlacementMaterial);
+Run("Upstream lifecycle skips hauling point markers", LifecycleExclusion);
+Run("Spawn broadcast creates markers on observers and adopts the author copy", SpawnBroadcast);
 Run("Rename hooks select only SetName and the upstream IPacket sender", InstallRenameHooks);
 Run("Cross-language stacks agree across spawn orders and saved names", CrossLanguageNames);
 Run("Single player keeps localized numbering and saved titles", SoloNames);
@@ -77,49 +65,6 @@ void Run(string name, Action test)
         failures++;
         Console.Error.WriteLine($"FAIL {name}: {error.Message}");
     }
-}
-
-static void RepeatedBuild()
-{
-    var (_, remote) = PlaceOnce();
-    const int cell = 5;
-    var sent = TryBuild(cell, createsBuilding: false);
-    if (sent != null) BuildPacketPatch.Prefix(sent);
-    Equal(true, ReferenceEquals(remote, Grid.Objects[cell, 0]), "Existing remote marker was preserved");
-}
-
-static void PlacementMaterial()
-{
-    var (local, remote) = PlaceOnce();
-    Equal("Vacuum", remote.Material, "Remote material");
-    Equal(remote.Material, local.Material, "Local material");
-    Equal(false, DebugHandler.InstantBuildMode, "Debug flag restored after a normal build");
-}
-
-static void StackedBuild()
-{
-    var (local, remote) = PlaceOnce();
-    const int cell = 5;
-    Grid.Objects[cell, 0] = local;
-    var packet = TryBuild(cell, createsBuilding: true);
-    Equal(true, packet != null && packet.IsInstant, "New placement sent despite the occupied layer");
-    Grid.Objects[cell, 0] = remote;
-    BuildPacketPatch.Prefix(packet);
-    Equal(false, ReferenceEquals(remote, Grid.Objects[cell, 0]), "New remote marker was placed");
-}
-
-static void SolidCellBuild()
-{
-    const int cell = 6;
-    MP.UsePeer(1);
-    Grid.Solid[cell] = true;
-    try
-    {
-        Equal<BuildPacket>(null, TryBuild(cell, createsBuilding: false), "Rejected placement was not sent");
-        Equal(false, BuildPacketPatch.Prefix(new BuildPacket(cell, true)), "Rejected packet did not fall through");
-        Equal<UnityEngine.GameObject>(null, Grid.Objects[cell, 0], "Solid cell remained empty");
-    }
-    finally { Grid.Solid[cell] = false; }
 }
 
 static void MoveToHaulingPoint()
@@ -176,7 +121,6 @@ static void BuildOverMove()
         string reason = STRINGS.UI.TOOLTIPS.HELP_BUILDLOCATION_OCCUPIED;
         BuildingDef_IsValidPlaceLocation_HaulingPoint_Patch.Postfix(tool, cell, ref allowed, ref reason);
         Equal(false, allowed, "Occupied move placer cannot be overridden locally");
-        Equal(false, BuildPacketPatch.Prefix(new BuildPacket(cell, true)), "Received build handled");
         Equal(placer, Grid.Objects[cell, layer], "Original move placer survived");
         Grid.Objects[cell, layer] = new UnityEngine.GameObject("HaulingPoint", 293f, new HaulingPoint(cell, "First"));
         BuildingDef_IsValidPlaceLocation_HaulingPoint_Patch.Postfix(tool, cell, ref allowed, ref reason);
@@ -185,256 +129,106 @@ static void BuildOverMove()
     finally { Grid.Objects[cell, layer] = null; }
 }
 
-static void RepeatedVanillaBuild()
-{
-    MP.UsePeer(1);
-    const int cell = 7;
-    Grid.Objects[cell, (int)ObjectLayer.Building] = null;
-
-    var first = TryBuildDef(Assets.Drywall, cell, createsBuilding: true, viaInstantiate: true);
-    Equal(true, first != null, "The actual placement was sent");
-    Equal(false, first.IsInstant, "A vanilla placement keeps its real instant-build flag");
-
-    var repeated = TryBuildDef(Assets.Drywall, cell, createsBuilding: false, viaInstantiate: false);
-    Equal<BuildPacket>(null, repeated, "A repeated TryBuild on the same cell sent no packet");
-}
-
-static void QueuedVanillaBuild()
-{
-    MP.UsePeer(1);
-    const int cell = 9;
-    Grid.Objects[cell, (int)ObjectLayer.Building] = null;
-
-    var packet = TryBuildDef(Assets.Drywall, cell, createsBuilding: true, viaInstantiate: true);
-    Equal(true, packet != null, "BuildingDef.Instantiate marked the call as placed");
-    Equal<UnityEngine.GameObject>(null, Grid.Objects[cell, (int)ObjectLayer.Building],
-        "The queued object is not registered on the layer yet");
-}
-
-static void DuplicateVanillaPackets()
-{
-    MP.UsePeer(2);
-    const int cell = 10;
-    Grid.Objects[cell, (int)ObjectLayer.Building] = null;
-    UnityEngine.Time.frameCount++;
-
-    var packet = new BuildPacket(cell, false, Assets.Drywall);
-    Equal(true, BuildPacketPatch.Prefix(packet), "The first order was allowed");
-    Equal(false, BuildPacketPatch.Prefix(packet), "A repeat in the same frame was skipped");
-    Equal(true, BuildPacketPatch.Prefix(new BuildPacket(cell, false, Assets.Drywall)
-        { Orientation = Orientation.Rotated }), "Different orientation in the same frame");
-    Equal(true, BuildPacketPatch.Prefix(new BuildPacket(cell, false, Assets.Drywall)
-        { Material = "Granite" }), "Different primary material in the same frame");
-    Equal(true, BuildPacketPatch.Prefix(new BuildPacket(cell, false, Assets.Drywall)
-        { ObjectLayer = ObjectLayer.Replacement }), "Unrecognized layer passed through");
-
-    Grid.Objects[cell, (int)ObjectLayer.Building] = new UnityEngine.GameObject("Unobtanium", 293f, null)
-    {
-        BuildingComponent = new Building { Def = Assets.Drywall },
-        ConstructableComponent = new Constructable(),
-    };
-    UnityEngine.Time.frameCount++;
-    Equal(false, BuildPacketPatch.Prefix(packet), "An existing blueprint on the cell was skipped");
-
-    Grid.Objects[cell, (int)ObjectLayer.Building].ConstructableComponent = null;
-    Grid.Objects[cell, (int)ObjectLayer.Building].CompleteComponent = new BuildingComplete();
-    UnityEngine.Time.frameCount++;
-    Equal(false, BuildPacketPatch.Prefix(packet), "An existing complete building on the cell was skipped");
-}
-
-static void InstantPlacementMaterial()
-{
-    DebugHandler.InstantBuildMode = true;
-    try
-    {
-        var (local, remote) = PlaceOnce();
-        Equal((remote.Material, remote.Temperature), (local.Material, local.Temperature), "Local material and temperature");
-        Equal(true, DebugHandler.InstantBuildMode, "Debug flag restored after an instant build");
-    }
-    finally { DebugHandler.InstantBuildMode = false; }
-}
-
-static (UnityEngine.GameObject Local, UnityEngine.GameObject Remote) PlaceOnce()
+static void PlacementMaterial()
 {
     const int cell = 5;
     MP.UsePeer(1);
     Grid.Objects[cell, 0] = null;
-    var packet = TryBuild(cell, createsBuilding: true);
-    Equal(true, packet.IsInstant, "The outgoing placement describes a complete marker");
-    var local = Grid.Objects[cell, 0];
+    var built = Assets.HaulingPoint.Build(cell, Orientation.Default, null, [new Tag("Unobtanium")],
+        500f, "DEFAULT_FACADE", false, 0);
+    Equal(("Vacuum", 293.15f), (built.Material, built.Temperature), "Marker material and temperature");
+    Equal(false, DebugHandler.InstantBuildMode, "Debug flag unchanged");
     Grid.Objects[cell, 0] = null;
-    BuildPacketPatch.Prefix(packet);
-    return (local, Grid.Objects[cell, 0]);
 }
 
-static BuildPacket TryBuild(int cell, bool createsBuilding)
-    => TryBuildDef(Assets.HaulingPoint, cell, createsBuilding, viaInstantiate: false);
-
-// Model the game's successful/rejected paths and the upstream postfix's unconditional
-// packet construction. The real send prefix decides whether the packet leaves.
-static BuildPacket TryBuildDef(BuildingDef def, int cell, bool createsBuilding, bool viaInstantiate)
+static void InstantPlacementMaterial()
 {
-    var tool = new BuildTool { Def = def };
-    bool instant = DebugHandler.InstantBuildMode;
-    BuildToolPatch.Prefix(tool, cell, def, out var previous);
-    try
-    {
-        Equal(instant, DebugHandler.InstantBuildMode, "Debug flag during local placement");
-        if (createsBuilding)
-        {
-            if (viaInstantiate)
-                BuildToolPatch.NoteInstantiated(def, new Vector3(cell), new UnityEngine.GameObject("Granite", 290f, null));
-            else
-                def.Build(cell, Orientation.Default, null, [new Tag(instant ? "Unobtanium" : "Vacuum")],
-                    instant ? 500f : 293.15f, "DEFAULT_FACADE", false, 0);
-        }
-
-        var packet = new BuildPacket(cell, DebugHandler.InstantBuildMode, def);
-        bool send = BuildToolPatch.BeforeSend(packet);
-        Equal(instant, DebugHandler.InstantBuildMode, "Debug flag during packet send");
-        return send ? packet : null;
-    }
-    finally { BuildToolPatch.Finalizer(previous); }
-}
-
-static void InstallBuildHooks()
-{
-    var harmony = new Harmony();
-    BuildPacketPatch.Apply(harmony);
-    Equal(4, harmony.Patches.Count, "Only dispatch, sender and vanilla placement methods are patched");
-    var sender = typeof(ONI_Together.Networking.PacketSender).GetMethod("SendToAllOtherPeers", [typeof(IPacket)]);
-    var dispatch = typeof(BuildPacket).GetMethod("OnDispatched", Type.EmptyTypes);
-    var tool = AccessTools.Method(typeof(BuildTool), "TryBuild", [typeof(int)]);
-    var instantiate = typeof(BuildingDef).GetMethod("Instantiate");
-    Equal(typeof(BuildToolPatch).GetMethod(nameof(BuildToolPatch.NoteInstantiated)),
-        harmony.Patches[instantiate].Postfix, "Instantiation postfix");
-    Equal(typeof(BuildToolPatch).GetMethod(nameof(BuildToolPatch.BeforeSend)), harmony.Patches[sender].Prefix, "Sender");
-    Equal(typeof(BuildPacketPatch).GetMethod(nameof(BuildPacketPatch.Prefix)), harmony.Patches[dispatch].Prefix, "Receiver");
-    Equal(typeof(BuildToolPatch).GetMethod(nameof(BuildToolPatch.Prefix)), harmony.Patches[tool].Prefix, "Tool prefix");
-    Equal(typeof(BuildToolPatch).GetMethod(nameof(BuildToolPatch.Finalizer)), harmony.Patches[tool].Finalizer, "Tool finalizer");
-}
-
-static void ScopedBuildPackets()
-{
-    const int cell = 11;
-    var packet = new BuildPacket(cell, false);
-    Equal(true, BuildToolPatch.BeforeSend(packet), "Outside TryBuild");
-    BuildToolPatch.Prefix(new BuildTool(), cell, Assets.HaulingPoint, out var state);
-    try
-    {
-        Equal(true, BuildToolPatch.BeforeSend(new HaulingPointStatePacket()), "Unrelated message");
-        Equal(true, BuildToolPatch.BeforeSend(new OtherBuildPacket(cell)), "Subclass");
-        Equal(true, BuildToolPatch.BeforeSend(new BuildPacket(cell + 1, false)), "Different cell");
-        Equal(true, BuildToolPatch.BeforeSend(new BuildPacket(cell, false, Assets.Drywall)
-            { ObjectLayer = ObjectLayer.MovePlacer }), "Different prefab");
-        Equal(true, BuildToolPatch.BeforeSend(new BuildPacket(cell, false)
-            { ObjectLayer = ObjectLayer.Building }), "Different layer");
-        Equal(true, BuildToolPatch.BeforeSend(new BuildPacket(cell, false)
-            { Orientation = Orientation.Rotated }), "Different orientation");
-        Equal(false, BuildToolPatch.BeforeSend(packet), "Rejected marker");
-        Equal(false, packet.IsInstant, "No mutation of suppressed packet");
-    }
-    finally { BuildToolPatch.Finalizer(state); }
-    Equal(true, BuildToolPatch.BeforeSend(packet), "After finalizer");
-}
-
-static void NestedBuilds()
-{
-    const int cell = 12;
-    var def = Assets.Drywall;
-    var packet = new BuildPacket(cell, false, def);
-    BuildToolPatch.Prefix(new BuildTool { Def = def }, cell, def, out var outer);
-    try
-    {
-        var blueprint = new UnityEngine.GameObject("Granite", 290f, null);
-        BuildToolPatch.NoteInstantiated(Assets.Tile, new Vector3(cell), blueprint);
-        BuildToolPatch.NoteInstantiated(def, new Vector3(cell + 1), blueprint);
-        BuildToolPatch.NoteInstantiated(def, new Vector3(cell), null);
-        Equal(false, BuildToolPatch.BeforeSend(packet), "Unrelated instantiations");
-        BuildToolPatch.NoteInstantiated(def, new Vector3(cell), blueprint);
-        try
-        {
-            BuildToolPatch.Prefix(new BuildTool { Def = def }, cell, def, out var inner);
-            try
-            {
-                Equal(false, BuildToolPatch.BeforeSend(packet), "Nested drag has its own evidence");
-                throw new OperationCanceledException();
-            }
-            finally { BuildToolPatch.Finalizer(inner); }
-        }
-        catch (OperationCanceledException) { }
-        Equal(true, BuildToolPatch.BeforeSend(packet), "Outer queued build survived");
-    }
-    finally { BuildToolPatch.Finalizer(outer); }
-}
-
-static void NestedMarkers()
-{
-    const int cell = 11;
-    var def = Assets.HaulingPoint;
-    BuildToolPatch.Prefix(new BuildTool(), cell, def, out var outer);
-    try
-    {
-        Equal(true, TryBuild(cell, createsBuilding: true).IsInstant, "Inner placement sent");
-        Equal(false, BuildToolPatch.BeforeSend(new BuildPacket(cell, false)), "Outer drag placed nothing");
-        def.Build(cell, Orientation.Default, null, [new Tag("Vacuum")], 293.15f, "", false, 0);
-        Equal<BuildPacket>(null, TryBuild(cell, createsBuilding: false), "Nested repetition");
-        Equal(true, BuildToolPatch.BeforeSend(new BuildPacket(cell, false)), "Outer placement survived");
-    }
-    finally { BuildToolPatch.Finalizer(outer); }
-}
-
-static void SoloBuild()
-{
-    MP.InSession = false;
-    try
-    {
-        var packet = TryBuild(13, createsBuilding: false);
-        Equal(false, packet.IsInstant, "Sender untouched");
-        Equal(true, BuildPacketPatch.Prefix(packet), "Dispatch untouched");
-        Equal<UnityEngine.GameObject>(null, Grid.Objects[13, 0], "No remote side effect");
-    }
-    finally { MP.InSession = true; }
-}
-
-static void OccupiedCell()
-{
-    const int cell = 14;
-    var wall = Assets.Drywall.Build(cell, Orientation.Default, null, [new Tag("Granite")], 280f, "", false, 0);
-    Equal(false, BuildPacketPatch.Prefix(new BuildPacket(cell, false)), "Upstream validation skipped");
-    Equal(wall, Grid.Objects[cell, (int)ObjectLayer.Building], "Original building untouched");
-    Equal(("Vacuum", 293.15f), (Grid.Objects[cell, 0].Material, Grid.Objects[cell, 0].Temperature), "Marker");
-}
-
-static void VanillaReplacement()
-{
-    const int cell = 15;
-    var def = Assets.Tile;
+    const int cell = 5;
     DebugHandler.InstantBuildMode = true;
     try
     {
-        var instant = TryBuildDef(def, cell, createsBuilding: true, viaInstantiate: false);
-        Equal(true, instant.IsInstant, "Vanilla instant build");
-        Equal("Unobtanium", Grid.Objects[cell, (int)def.ObjectLayer].Material, "Material was not normalized");
+        MP.UsePeer(1);
+        Grid.Objects[cell, 0] = null;
+        var built = Assets.HaulingPoint.Build(cell, Orientation.Default, null, [new Tag("Unobtanium")],
+            500f, "DEFAULT_FACADE", false, 0);
+        Equal(("Vacuum", 293.15f), (built.Material, built.Temperature), "Instant marker material and temperature");
+        Equal(true, DebugHandler.InstantBuildMode, "Debug flag preserved");
+        Grid.Objects[cell, 0] = null;
     }
     finally { DebugHandler.InstantBuildMode = false; }
-    Grid.Objects[cell, (int)def.ObjectLayer].Primary.Element = new Element { tag = new Tag("Unobtanium") };
-    var packet = new BuildPacket(cell, false, def);
-    Equal(false, BuildPacketPatch.Prefix(new BuildPacket(cell, false, def) { Material = "Unobtanium" }),
-        "Same material completed tile");
-    Equal(true, BuildPacketPatch.Prefix(packet), "Different material may replace the same tile def");
-    BuildToolPatch.Prefix(new BuildTool { Def = def }, cell, def, out var state);
-    try
+}
+
+static void LifecycleExclusion()
+{
+    var point = new HaulingPoint(25, "Marker");
+    var marker = new UnityEngine.GameObject("HaulingPoint", 293f, point);
+    var normal = new UnityEngine.GameObject("Wall");
+    bool result = true;
+    Equal(false, UpstreamLifecyclePatch.SkipRegister(marker, ref result), "Marker registration skipped");
+    Equal(false, result, "Marker registration result");
+    result = true;
+    Equal(true, UpstreamLifecyclePatch.SkipRegister(normal, ref result), "Normal building registration kept");
+    Equal(true, result, "Normal registration result");
+    Equal(false, UpstreamLifecyclePatch.SkipMarker(marker), "Marker dirty notification skipped");
+    Equal(true, UpstreamLifecyclePatch.SkipMarker(normal), "Normal dirty notification kept");
+}
+
+static void SpawnBroadcast()
+{
+    const int cell = 24;
+    const string key = "HaulingPoint #2";
+    var hostPoint = new HaulingPoint(cell, key)
     {
-        Grid.Objects[cell, (int)def.ReplacementLayer] = new UnityEngine.GameObject("SandStone", 293f, null)
-        {
-            BuildingComponent = new Building { Def = def }, ConstructableComponent = new Constructable(),
-        };
-        Equal(true, BuildToolPatch.BeforeSend(packet), "Replacement slot changed");
+        Capacity = 1234f,
+        WillSelfDestruct = true,
+        willSpill = true,
+        allowManualPumpingStationFetching = true,
+    };
+    MP.UsePeer(1, hostPoint);
+    PacketSenderAPI.Pending.Clear();
+    HaulingPointNet.BroadcastSpawn(hostPoint);
+    Equal(2, PacketSenderAPI.Pending.Count, "Spawn broadcast reaches both other peers");
+    var queued = new List<(ulong, HaulingPointSpawnPacket)>();
+    while (PacketSenderAPI.Pending.Count > 0)
+    {
+        var entry = PacketSenderAPI.Pending.Dequeue();
+        queued.Add((entry.Recipient, (HaulingPointSpawnPacket)entry.Packet));
     }
-    finally { BuildToolPatch.Finalizer(state); }
-    UnityEngine.Time.frameCount++;
-    Equal(false, BuildPacketPatch.Prefix(packet), "Already queued replacement");
+
+    // Observer with no local copy creates the marker from the host snapshot.
+    MP.UsePeer(3);
+    Grid.Objects[cell, 0] = null;
+    queued[0].Item2.OnDispatched();
+    var created = Grid.Objects[cell, 0]?.GetComponent<HaulingPoint>();
+    Equal(true, created != null, "Observer created the marker");
+    Equal(key, HaulingPointNet.NameOf(created), "Observer marker name");
+    Equal((1234f, true, true, true),
+        (created.Capacity, created.WillSelfDestruct, created.willSpill, created.allowManualPumpingStationFetching),
+        "Observer marker settings");
+    Equal(false, created.PendingHostSpawn, "Observer marker is confirmed");
+
+    // The author's pending local copy is adopted and renamed to the host name.
+    const string localKey = "HaulingPoint #1";
+    const string hostKey = "HaulingPoint #3";
+    const int authorCell = 23;
+    var author = new HaulingPoint(authorCell, localKey) { PendingHostSpawn = true };
+    MP.UsePeer(2, author);
+    Grid.Objects[authorCell, 0] = null;
+    new HaulingPointSpawnPacket
+    {
+        Cell = authorCell,
+        Key = hostKey,
+        Capacity = 4321f,
+        SelfDestruct = true,
+        Spill = true,
+        AllowBottle = true,
+    }.OnDispatched();
+    Equal(hostKey, HaulingPointNet.NameOf(author), "Author local marker adopts host name");
+    Equal(false, author.PendingHostSpawn, "Author marker confirmed");
+    Equal((4321f, true, true, true),
+        (author.Capacity, author.WillSelfDestruct, author.willSpill, author.allowManualPumpingStationFetching),
+        "Author marker settings");
+    Equal(1, HaulingPointIndex.Current.Snapshot().Count(p => p == author), "No duplicate author marker");
 }
 
 static void InstallRenameHooks()
@@ -550,7 +344,7 @@ static void ScopedRenames()
         Equal(true, HaulingPointRenamePatch.BeforeSend(new UserNameableChangePacket(1, "New")), "Other NetId");
         Equal(true, HaulingPointRenamePatch.BeforeSend(new UserNameableChangePacket(named.NetId, "Other")), "Other name");
         Equal(true, HaulingPointRenamePatch.BeforeSend(new HaulingPointRenamePacket()), "Mod packet");
-        Equal(true, HaulingPointRenamePatch.BeforeSend(new BuildPacket(9, false)), "Build packet");
+        Equal(true, HaulingPointRenamePatch.BeforeSend(new HaulingPointFilterPacket()), "Filter packet");
         normal.SetName("New");
         normal.OnSet = () => throw new ApplicationException();
         try { normal.SetName("New"); }
@@ -1474,7 +1268,6 @@ static void Equal<T>(T expected, T actual, string field)
         throw new InvalidOperationException($"{field}: expected {expected}, got {actual}.");
 }
 
-sealed class OtherBuildPacket(int cell) : BuildPacket(cell, false);
 sealed class OtherRenamePacket(int id, string name) : UserNameableChangePacket(id, name);
 sealed class OtherConfigPacket() : BuildingConfigPacket(5, 5, "Water");
 

@@ -6,7 +6,7 @@ Guidance for AI coding agents working in this repository.
 
 MoveThisHere is an [Oxygen Not Included](https://store.steampowered.com/app/457140/) mod that adds one building, the Hauling Point: a free, instant marker that duplicants fill with selected materials (solids, liquids, gases), which is then removed to drop the contents on that spot.
 
-This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) through `ONI_Together_API` 0.8.1. Read the multiplayer sections of [README.md](README.md) before touching anything under `Multiplayer/`; they explain the design, sync coverage, known limitations and the in-game test plan.
+This repo is a fork of DoctorFeelGoodMD's original mod. Its main addition is native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) through `ONI_Together_API` 0.8.1. The current targets are ONI Together 0.9.1-alpha and the vendored API 0.8.1. Read the multiplayer sections of [README.md](README.md) before touching anything under `Multiplayer/`; they explain the design, sync coverage, known limitations and the in-game test plan.
 
 ## Docs map
 
@@ -41,7 +41,7 @@ Oxygen_Not_Included_Together/         local checkout of the ONI Together mod + A
 
 Do not edit anything under `_tools/`, `dist/`, `obj/` or `bin/`; they are generated or local-only. `_tools/.cache/ci-*` folders are stale copies of the repo, not the source of truth.
 
-`Oxygen_Not_Included_Together/` is a local, read-only checkout of ONI Together at tag `v0.8.2`. Its `ONI_Together_API/` source tree is identical to `v0.8.1_1`, and this mod still ships API 0.8.1. Read its source there to check how a synced type, packet or Harmony patch really behaves instead of guessing from the vendored `lib/ONI_Together_API.dll`; it is not part of this solution, is never built or shipped from here, and must not be modified.
+`Oxygen_Not_Included_Together/` is a local, read-only checkout of ONI Together fast-forwarded to `origin/0.9.2` (`3d018d8c`, source version `0.9.1-alpha`; the `v0.9.2` tag does not exist upstream and `v0.9.1` points at the same commit). Its `ONI_Together_API/` source tree is still compatible with API 0.8.1, and this mod still ships the vendored API 0.8.1. Read its source there to check how a synced type, packet or Harmony patch really behaves instead of guessing from the vendored `lib/ONI_Together_API.dll`; it is not part of this solution, is never built or shipped from here, and must not be modified except by the user's explicit reference-update request.
 
 ## Build and test
 
@@ -101,7 +101,7 @@ Constraints that still bite, whatever path you use:
 - Target stays `netstandard2.1` with C# 9.0. Do not switch to net471/net48: `ONI_Together_API` is netstandard2.1 and a .NET Framework project cannot reference it. Avoid language or BCL features newer than that.
 - Single player must behave exactly like the original mod. Gate every multiplayer path on `MP.Present` / `MP.InSession` / `MP.IsHost` (see `Multiplayer/MP.cs`), and never let ONI Together being absent throw or spam the log.
 - Code that touches ONI Together types must survive API drift: resolve its internal types by name, wrap calls in try/catch, log a `[MoveThisHere/MP]` warning and fall back rather than crash. Read the real types in `Oxygen_Not_Included_Together/` before relying on a name or signature.
-- Multiplayer integration is wired up in `MoveThisHere_Patch.OnAllModsLoaded` (packet auto-registration plus `BuildPacketPatch` with its `BuildTool.TryBuild` and `PacketSender` hooks, `HaulingPointRenamePatch` and `HaulingPointSliderPatch`). New dynamic patches belong there, not in static `[HarmonyPatch]` attributes against ONI Together types.
+- Multiplayer integration is wired up in `MoveThisHere_Patch.OnAllModsLoaded` (packet auto-registration plus `HaulingPointRenamePatch`, `HaulingPointFilterPatch`, `HaulingPointSliderPatch`, `UpstreamDeconstructPatch`, `UpstreamStoragePatch` and `StorageSync`). New dynamic patches belong there, not in static `[HarmonyPatch]` attributes against ONI Together types. ONI Together 0.9.1-alpha owns building placement through `BuildingLifecycleSyncer`; MoveThisHere keeps HaulingPoints out of that cell + layer lifecycle tracker and syncs marker spawns with `HaulingPointSpawnPacket`. Do not reintroduce the removed `BuildPacket` sender/receiver or `DeconstructCompletePacket` client patches.
 - Never patch another mod's Harmony patch method: a detour installed on it did not run (confirmed against ONI Together's `BuildingComplete.OnCleanUp` prefix). Patch the vanilla method or the packet's `OnDispatched` instead, and state in the comment which upstream assumption the patch depends on; §7.4 below is the worked example.
 - `DeleteObject()` destroys through Unity's deferred `Destroy`, so `OnCleanUp` runs at the end of the frame. Never guard a removal with a flag scoped around the delete call; mark the object or announce the removal before deleting.
 - A runtime patch should log one `[MoveThisHere/MP] ... installed` line on success and a warning naming the missing target on failure. It must fall back to ONI Together's own behaviour, and the log line is what lets an in-game test prove the patch is live.
@@ -887,13 +887,13 @@ $probe  = '<repo-root>\_tools\probe\bin\Release\net8.0\probe.dll'
 
 #### 8.2 ONI Together 源码
 
-- 本地只读参考源码位于 `<repo-root>\Oxygen_Not_Included_Together`，已由 Git 忽略。2026-12-19 快进到 `v0.8.2`（`e9ed391b`），与 `v0.8.1_1` 的 `ONI_Together_API/` 源码相同，随模组分发的 API 仍为 0.8.1。
-- 需要恢复本地副本时，从 `Lyraedan/Oxygen_Not_Included_Together` 获取 `v0.8.2`。
+- 本地只读参考源码位于 `<repo-root>\Oxygen_Not_Included_Together`，已由 Git 忽略。2026-12-25 从 `v0.8.2`（`e9ed391b`）快进到 `origin/0.9.2`（`3d018d8c`；源码 `ONI_Together.csproj` 版本仍为 `0.9.1-alpha`，无 `v0.9.2` 标签，`v0.9.1` 指向同一提交）。`ONI_Together_API/` 与 0.8.1 兼容，随模组分发的 API 仍为 0.8.1。
+- 需要恢复本地副本时，从 `Lyraedan/Oxygen_Not_Included_Together` 获取 `0.9.2` 分支（或 `v0.9.1` 标签）。
 - 本机 `raw.githubusercontent.com` DNS 不通，用 GitHub API 下 tarball：
 
   ```powershell
   Invoke-WebRequest -UseBasicParsing `
-    -Uri 'https://api.github.com/repos/Lyraedan/Oxygen_Not_Included_Together/tarball/refs/tags/v0.8.2' `
+    -Uri 'https://api.github.com/repos/Lyraedan/Oxygen_Not_Included_Together/tarball/refs/heads/0.9.2' `
     -OutFile "$env:TEMP\onit.tar.gz"
   tar -xzf "$env:TEMP\onit.tar.gz" -C "$env:TEMP\oni_together_src"
   ```

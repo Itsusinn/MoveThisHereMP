@@ -2,7 +2,7 @@
 
 Temporary designations to move exact amounts of solids, liquids, and gases to any spot on the map — a mod for [Oxygen Not Included](https://store.steampowered.com/app/457140/).
 
-This is a fork of DoctorFeelGoodMD's [Move This Here](https://github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods) with native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) via `ONI_Together_API` 0.8.1. Single player works without ONI Together.
+This is a fork of DoctorFeelGoodMD's [Move This Here](https://github.com/DoctorFeelGoodMD/OxygenNotIncluded-Mods) with native multiplayer support for [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) **0.9.1-alpha** via `ONI_Together_API` 0.8.1. Single player works without ONI Together.
 
 > **Note:** Do not enable this mod alongside the original *Move This Here*. Both add the same building and will conflict. This fork uses its own `staticID` (`MoveThisHereMP`) — disable the original mod before enabling this one.
 
@@ -208,7 +208,9 @@ _tools/                               optional local SDK, reference assemblies, 
 
 ## Multiplayer design
 
-MoveThisHere integrates with [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) through `ONI_Together_API` (0.8.1). Every multiplayer code path is gated on `MP_Mod_Info.MultiplayerModPresent` / `SessionInfoAPI.InSession` (via `Multiplayer/MP.cs`), and the API degrades to a no-op when ONI Together is absent.
+MoveThisHere integrates with [ONI Together](https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126) **0.9.1-alpha** through `ONI_Together_API` (0.8.1). Every multiplayer code path is gated on `MP_Mod_Info.MultiplayerModPresent` / `SessionInfoAPI.InSession` (via `Multiplayer/MP.cs`), and the API degrades to a no-op when ONI Together is absent.
+
+ONI Together 0.9.1-alpha syncs building placement and lifecycle changes through `BuildingLifecycleSyncer`. MoveThisHere therefore keeps only the patches for its own marker rules, settings, filters, names and contents; the old `BuildPacket` sender/receiver workarounds and the client-side `DeconstructCompletePacket` filter were removed.
 
 ### Why MoveThisHere needed work
 
@@ -224,21 +226,25 @@ ONI Together synchronises vanilla flows (build tool, deconstruct, side screens).
 
 #### 1. Placement
 
-ONI Together 0.8.1 and 0.8.2 send a `BuildPacket` from the `BuildTool.TryBuild` postfix even when the tool rejects a repeated drag event. A peer can then queue multiple blueprints on one cell.
+ONI Together 0.9.1-alpha sends a client's placement as a `BuildingLifecycleSyncer.RequestPlaceBuilding` lifecycle command (`CmdPlaceBuilding`) and the host applies it through `BuildingLifecycleApplier.HostPlaceBuilding`; ordinary building state then syncs through the building lifecycle reconciler. `Multiplayer/` no longer patches `BuildPacket` or `TryBuild`.
 
-**Sending.** `Multiplayer/BuildToolPatch.cs` tracks each `TryBuild` call until its finalizer. At `PacketSender.SendToAllOtherPeers(IPacket)` it checks only the exact upstream `BuildPacket` type matching that call's cell, prefab, layer and orientation. A queued build counts when `BuildingDef.Instantiate` returns an object for that definition and cell. An instant build or replacement can also put a new object on the building or replacement layer. Without placement evidence the filter suppresses that order. Unrelated messages and sends outside the call pass through.
+ONI Together's building lifecycle is keyed by `(world, cell, object layer)`. Hauling points occupy `MovePlacer` and may stack on one cell, so `UpstreamLifecyclePatch` keeps them out of that tracker to prevent a lifecycle removal from deleting the surviving sibling. Live marker spawns are synced by `HaulingPointSpawnPacket` instead:
 
-A hauling point must put a new marker on the target layer. A fresh click can therefore stack another marker on the same cell. Only that marker's packet gets `InstantBuild = true` for compatibility with upstream handling. The game's debug mode stays unchanged. `Multiplayer/BuildMaterialPatch.cs` keeps debug and sandbox instant markers at 293.15 K with Vacuum as their material.
+- The host broadcasts the marker's cell, name and initial settings from `HaulingPoint.OnSpawn`.
+- The authoring client marks its local copy as pending and adopts the host marker's name/settings when the packet returns.
+- Other clients create the marker from the host snapshot (`BuildingDef.Build` with Vacuum at 293.15 K) and apply the settings.
 
-**Receiving.** `Multiplayer/BuildPacketPatch.cs` handles markers directly with `BuildingDef.Build` regardless of the packet's instant flag. This lets a marker share a cell with a vanilla building or another marker while still rejecting solid tiles. For ordinary buildings, `Multiplayer/UpstreamBuildDedup.cs` filters matching blueprints and completed buildings on the target or replacement layer. A different material can still replace a completed tile of the same kind. Until the grid updates, the filter also remembers orders by cell, prefab, layer, orientation and primary material for one frame.
+A hauling point still needs its own placement rules:
 
-ONI Together wraps a client's placement in `HostBroadcastPacket`. The host dispatches it locally and relays it to the other clients. `OnAllModsLoaded` installs the send and receive hooks by signature. An unavailable hook logs a warning and leaves that path to ONI Together.
+- `HaulingPointPlacementPatch.cs` allows a marker on a cell occupied by a building or another marker, rejects solid cells, and rejects a promised vanilla Move To slot.
+- `MoveThisHere_Patch.cs` intercepts `BuildingDef.Instantiate` for `HaulingPoint`, builds it directly with Vacuum and 293.15 K, and `Multiplayer/BuildMaterialPatch.cs` keeps host instant/sandbox builds at the same material and temperature even when they call `BuildingDef.Build` directly.
+- `BuildingDef_TileOverHaulingPoint_Patch.cs` rejects solid tile placement over a hauling point, which occupies `MovePlacer` rather than the tile layers.
 
 The vanilla **Move To** tool uses `ObjectLayer.MovePlacer` too. Since 2.4.1, `Movable.CanMoveTo` and `Movable.MoveToLocation` check the slot and the live marker index, covering stacked survivors and direct orders from ONI Together. Local placement and incoming marker packets both respect a pending vanilla `CancellableMove`. A vanilla move requires this component on its destination storage.
 
-The automated suite checks hook selection and runs the production handlers with simulated tools, packets and grid objects. The in-game test plan records the separate LAN checks for placement and replacement.
+The automated suite checks placement validation, material normalisation, marker spawn broadcast/adoption, upstream lifecycle exclusion and the remaining handlers with simulated game state. The in-game test plan records the LAN checks; the 0.9.1-alpha lifecycle path still needs an in-game regression pass.
 
-**Optional compatibility patch.** [OniMutiplayerPatch](OniMutiplayerPatch/README.md) also filters rejected build attempts when installed on its own. It only installs hooks for ONI Together 0.8.2-alpha. It protects completed ordinary tiles from late world updates after a material change and removes stale ONI Together listeners when side screens change targets. MoveThisHere still handles marker placement, settings and removal.
+**Optional compatibility patch.** [OniMutiplayerPatch](OniMutiplayerPatch/README.md) only removes stale ONI Together side-screen listeners when a panel changes targets; it installs hooks only for ONI Together 0.9.1-alpha. Its former drag-order and tile-update fixes are obsolete because 0.9.1-alpha already handles those cases. MoveThisHere still handles marker placement, settings and removal.
 
 #### 2. Removal
 
@@ -254,7 +260,7 @@ all clients: adopt the host's dropped items by NetId, then DeleteObject (no loca
 - `DropAll` does not call `Pickupable.OnSpawn`, so ONI Together never announces these items. `HaulingPointDespawnPacket` carries new or changed stacks on the cell after the drop (prefab, mass, temperature, NetId). A client adopts the object it already has under that NetId or recreates it, then deletes the marker. This also covers a drop that merged into an existing stack on the cell.
 - `Sim1000ms` self-destruct (Auto-Drop) only runs on the host while in a session.
 - A removal request for a cell with no hauling points on the host triggers a despawn broadcast to clean up the matching client copy.
-- Two markers can share a cell, the `MovePlacer` layer slot and the NetId. ONI Together's cell + layer `DeconstructCompletePacket` once removed the survivor (reproduced 2026-12-07). Clients skip that packet whenever the layer holds a hauling point. `Multiplayer/UpstreamDeconstructPatch.cs` announces host-side clean-up by cell + name for removals outside the mod's own removal path. Explicit removal marks the point as leaving before Unity destroys it, so its deferred clean-up cannot send a second despawn for a replacement with the same name.
+- Two markers can share a cell, the `MovePlacer` layer slot and the NetId. ONI Together 0.9.1-alpha no longer broadcasts `DeconstructCompletePacket` from `BuildingComplete.OnCleanUp` for buildings; its lifecycle syncer handles removal by cell + layer, which cannot address stacked markers. `Multiplayer/UpstreamDeconstructPatch.cs` still announces host-side clean-up by cell + name for removals outside the mod's own removal path. Explicit removal marks the point as leaving before Unity destroys it, so its deferred clean-up cannot send a second despawn for a replacement with the same name.
 
 #### 3. Settings
 
@@ -278,7 +284,7 @@ Player renames go through the host via `HaulingPointRenamePacket`, addressed by 
 
 `HaulingPointIndex` groups markers by cell for the lifetime of each `Game`, including solo play before hosting. The game places saved objects and deserializes their components before `Start` calls `OnSpawn`. Registering at deserialization lets an unnamed marker see a sibling's saved name even if that sibling spawns last. Spawn registers new markers and refreshes existing entries. Numbering and packet lookup read current names only on the target cell. Inactive, destroyed and removing markers are skipped. Cleanup removes the exact instance. A new game gets a separate index even when scene unload skips cleanup.
 
-ONI Together 0.8.2 sends a `UserNameableChangePacket` from the `UserNameable.SetName` postfix. Stacked markers share its NetId. During a marker's `SetName` call, `HaulingPointRenamePatch` filters only that exact packet type with the matching NetId and requested name at `PacketSender.SendToAllOtherPeers(IPacket)`. Ordinary buildings keep their rename sync. If a required hook is unavailable, installation logs a warning and leaves renames to ONI Together.
+ONI Together 0.9.1-alpha sends a `UserNameableChangePacket` from the `UserNameable.SetName` postfix. Stacked markers share its NetId. During a marker's `SetName` call, `HaulingPointRenamePatch` filters only that exact packet type with the matching NetId and requested name at `PacketSender.SendToAllOtherPeers(IPacket)`. Ordinary buildings keep their rename sync. If a required hook is unavailable, installation logs a warning and leaves renames to ONI Together.
 
 #### 5. Stored contents
 
@@ -296,7 +302,7 @@ On join, reconnect or rename, clients request each unconfirmed filter on the con
 
 Every two seconds the client takes a snapshot of registered markers for both kinds of request. It checks for duplicate addresses once per batch and skips ambiguous filter queries. If a send changes the index, subsequent filter queries recheck the target cell. Removed markers drop out of the batch and new markers join the next poll. The developer harness still scans the scene independently for `hp list` and `hp dump`.
 
-ONI Together 0.8.2 addresses `StorageFilterAdd` and `StorageFilterRemove` by the NetId shared by stacked markers. During the corresponding marker call, the mod suppresses only the matching string `BuildingConfigPacket` at `PacketSender.SendToHost` and `SendToAllClients`, checking operation, cell, NetId and tag. Ordinary buildings keep their upstream sync. If installation fails, the mod logs a warning and leaves filtering to ONI Together, which cannot distinguish stacked markers.
+ONI Together 0.9.1-alpha addresses `StorageFilterAdd` and `StorageFilterRemove` by the NetId shared by stacked markers. During the corresponding marker call, the mod suppresses only the matching string `BuildingConfigPacket` at `PacketSender.SendToHost` and `SendToAllClients`, checking operation, cell, NetId and tag. Ordinary buildings keep their upstream sync. If installation fails, the mod logs a warning and leaves filtering to ONI Together, which cannot distinguish stacked markers.
 
 #### 7. Packet registration
 
@@ -318,16 +324,14 @@ Each state machine has one owner; change it there rather than re-deriving its st
 | Material filters | Spawn → ready. First change → pending until flush. Clients poll until confirmed for the current address and session. | `Multiplayer/FilterSync.cs`, `StorageSync.Tick` |
 | Generic filter sends | A tag call masks any outer call on that thread. Its finalizer restores the previous scope even on exceptions. | `Multiplayer/HaulingPointFilterPatch.cs` |
 | Packet direction | `Request = true`: client → host; `false`: host → all clients | `Multiplayer/HaulingPointPackets.cs` |
-| Placement tracking | Each thread tracks the innermost `TryBuild` and its placement evidence. The finalizer restores the previous call even on exceptions. | `Multiplayer/BuildToolPatch.cs` |
-| Optional patch placement tracking | Each thread tracks a pending attempt until `PostProcessBuild` supplies a result. The finalizer restores the parent attempt. | `OniMutiplayerPatch/BuildOrders.cs` |
-| Incoming ordinary build orders | Remember matching orders until the frame changes. Markers bypass this check. | `Multiplayer/UpstreamBuildDedup.cs` |
+| Marker spawn | Host broadcasts name, cell and settings; authoring client adopts its pending copy, observers build the marker. Markers stay out of ONI Together's cell + layer lifecycle tracker. | `HaulingPoint.OnSpawn`, `HaulingPointNet.BroadcastSpawn` / `ApplySpawn`, `Multiplayer/UpstreamLifecyclePatch.cs` |
 
 ### Sync coverage
 
 | Feature | Synced by |
 |---|---|
-| Building placement | The sender filters rejected attempts before sending a `BuildPacket`. The receiver deduplicates ordinary orders and builds markers directly (see [Placement](#1-placement)). |
-| Building removal / Auto-Drop | `HaulingPointDespawnPacket` (this mod, addressed by cell + name; ONI Together's cell + layer deconstruct is filtered for hauling points) |
+| Building placement | ONI Together 0.9.1-alpha's building lifecycle command creates the host marker; MoveThisHere excludes markers from the upstream lifecycle and syncs marker spawns with `HaulingPointSpawnPacket`, plus its `BuildingDef` validation/material normalisation (see [Placement](#1-placement)). |
+| Building removal / Auto-Drop | `HaulingPointDespawnPacket` (this mod, addressed by cell + name) |
 | Dropped items | `HaulingPointDespawnPacket` carries the host's post-drop cell snapshot (NetId, prefab, mass, temperature); clients adopt those objects or recreate them |
 | Capacity slider | `HaulingPointStatePacket` (this mod); ONI Together's generic slider sync is suppressed for hauling points |
 | Auto-Bottle / Auto-Drop / Auto-Spill toggles | `HaulingPointStatePacket` (this mod) |
@@ -348,7 +352,7 @@ Each state machine has one owner; change it there rather than re-deriving its st
 
 ### In-game test plan
 
-Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below cover one Chinese host and one English client unless stated otherwise. Earlier checks apply to the builds tested on their dates.
+Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below cover one Chinese host and one English client unless stated otherwise. Earlier checks apply to the builds tested on their dates. The 0.9.1-alpha migration removes the old BuildPacket and DeconstructCompletePacket workarounds; the remaining placement, removal, contents and side-screen paths still need an in-game LAN regression pass on 0.9.1-alpha.
 
 #### Vanilla Move To
 
@@ -362,7 +366,7 @@ Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below
 - [x] Drag ordinary tiles with repeated events and confirm one blueprint per cell. (2026-12-19, `hp vbuild` and `hp vcount` on both peers.)
 - [x] Queue a different material over an existing tile. (2026-12-19, both peers saw the original tile and the replacement blueprint.)
 - [ ] Keep the new tile on both peers with ONI Together alone. (2026-12-19, client lost the tile even with MoveThisHere disabled. See AGENTS.md §3.14.)
-- [x] Keep the new tile on both peers with [OniMutiplayerPatch](OniMutiplayerPatch/README.md) enabled. (2026-12-19, both replacement directions with and without MoveThisHere.)
+- [x] Keep the new tile on both peers with [OniMutiplayerPatch](OniMutiplayerPatch/README.md) 1.0.0 on ONI Together 0.8.2-alpha. (2026-12-19, both replacement directions with and without MoveThisHere; the 1.1.0 patch removed this fix because ONI Together 0.9.1-alpha handles it.)
 - [x] Mixed languages use the same numbered names. Rename both ways, reject duplicates, remove and rebuild without changing the sibling. (2026-12-19, LAN patch logs, `hp list` and `hp dump`.)
 - [x] Preserve localized names, a name equal to the building title and a custom `HaulingPoint #1` on rejoin and reload. Skip reserved numbers on placement. (2026-12-19, LAN save transfer and fresh host.)
 - [x] Load stacked markers before hosting and compare independent scene scans with targeted edits, removal, rebuilding and catch-up. (2026-12-19, LAN reload and rejoin.)

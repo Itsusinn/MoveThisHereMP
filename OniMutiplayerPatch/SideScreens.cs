@@ -7,7 +7,7 @@ using UnityEngine;
 namespace OniMutiplayerPatch
 {
     /// <summary>
-    /// The 0.8.1/0.8.2 SetTarget postfix unsubscribes a fresh lambda, leaving
+    /// The 0.9.1 SetTarget postfix unsubscribes a fresh lambda, leaving
     /// the old target captured. Remove the actual delegates before rebinding.
     /// Let upstream register the new identity, round values and send normally.
     /// </summary>

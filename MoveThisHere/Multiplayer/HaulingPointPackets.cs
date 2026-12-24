@@ -136,6 +136,49 @@ namespace MoveThisHere.Multiplayer
 	}
 
 	/// <summary>
+	/// Host broadcast that a new hauling point exists. ONI Together 0.9.1-alpha
+	/// syncs buildings through OxySync building lifecycle keyed by cell + layer,
+	/// which cannot distinguish stacked markers sharing MovePlacer; MoveThisHere
+	/// keeps markers out of that lifecycle and broadcasts the host name and initial
+	/// settings itself.
+	/// </summary>
+	public sealed class HaulingPointSpawnPacket : IPacket
+	{
+		public int Cell;
+		public string Key = string.Empty;
+		public float Capacity;
+		public bool SelfDestruct;
+		public bool Spill;
+		public bool AllowBottle;
+
+		public void Serialize(BinaryWriter writer)
+		{
+			writer.Write(Cell);
+			writer.Write(Key ?? string.Empty);
+			writer.Write(Capacity);
+			writer.Write(SelfDestruct);
+			writer.Write(Spill);
+			writer.Write(AllowBottle);
+		}
+
+		public void Deserialize(BinaryReader reader)
+		{
+			Cell = reader.ReadInt32();
+			Key = reader.ReadString();
+			Capacity = reader.ReadSingle();
+			SelfDestruct = reader.ReadBoolean();
+			Spill = reader.ReadBoolean();
+			AllowBottle = reader.ReadBoolean();
+		}
+
+		public void OnDispatched()
+		{
+			try { HaulingPointNet.ApplySpawn(this); }
+			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] ApplySpawn failed: " + e); }
+		}
+	}
+
+	/// <summary>
 	/// Removal of a HaulingPoint. Deconstructing a hauling point calls
 	/// DeleteObject() directly, bypassing the vanilla deconstruct pipeline, so
 	/// ONI Together never sees it.

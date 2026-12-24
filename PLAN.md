@@ -5,7 +5,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 - 行为与测试清单：[README.md](README.md)（*In-game test plan* 是逐项验收表）
 - 操作与证据：[AGENTS.md](AGENTS.md)（§3 脚本化实测、§7 已查清的上游行为）
-- 最后更新：2026-12-20
+- 最后更新：2026-12-25
 - 证据该写哪：AGENTS.md *Where evidence goes*
 
 ## 现在（Now）
@@ -32,6 +32,8 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 - `DONE` 1.0.0 已独立发布，MoveThisHereMP 的工坊必需物品已包含该补丁（AGENTS.md §10.2）。
 - `DONE` 1.0.1 已按 legacy ZIP 流程发布并通过 SteamCMD 匿名校验（AGENTS.md §10.7）。
 - `DONE` 补丁工坊简中名改为「缺氧联机修复补丁」，随心搬运的中英文简介已注明联机依赖并链接到补丁。
+- `DONE` 迁移到 ONI Together 0.9.1-alpha：目标版本门控改读 `mod_info.yaml`（回退程序集版本），删除已被上游生命周期/世界更新修复的 `BuildOrders`、`TileUpdates`，版本升至 1.1.0（`tests/OniMutiplayerPatch.Tests`）。
+- `TODO` 在 ONI Together 0.9.1-alpha 实机复测侧屏单/整数滑块与复选框重绑。
 - `TODO` 有可用的整数滑块目标后补做实机重绑和改值。目前仅模拟覆盖（AGENTS.md §3.15）。
 - `TODO` 复查普通砖拆除后返料的落点与时序，比较连续多格快照和同一 NetId（AGENTS.md §3.15）。
 
@@ -50,8 +52,9 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 ### 建造补丁现状
 
-- `DONE` 双端下单、重复拖动去重、普通砖块换材蓝图、同格叠放、占用格与固体格（AGENTS.md §3.14）。
-- `TODO` 待 ONI Together 修复普通砖块换材后，禁用独立补丁重测上游（AGENTS.md §3.14、§3.15）。
+- `DONE` 迁移到 ONI Together 0.9.1-alpha：上游已修复拖建重复发包和普通砖换材后世界更新破坏新砖，删除 `OniMutiplayerPatch/BuildOrders.cs`、`TileUpdates.cs` 和 `MoveThisHere/Multiplayer/BuildToolPatch.cs`、`BuildPacketPatch.cs`、`BuildPacketFields.cs`、`UpstreamBuildDedup.cs`，并去掉 `UpstreamDeconstructPatch` 的客户端过滤；`MoveThisHere` 版本升至 2.5.0。
+- `DONE` 适配 ONI Together 0.9.1-alpha 建筑生命周期：`UpstreamLifecyclePatch` 把搬运点排除出按 cell + layer 跟踪的 `BuildingLifecycleSyncer`，新增 `HaulingPointSpawnPacket` 同步主机的搬运点生成（作者客户端接管本地待确认副本，其他客户端按主机快照创建）。
+- `TODO` 在 ONI Together 0.9.1-alpha 实机复测搬运点放置、拆除、内容、掉落、设置、筛选与侧屏（新生命周期 `BuildingLifecycleSyncer` 与 `HaulingPointSpawnPacket` 路径）。
 
 ## P2 验收项
 

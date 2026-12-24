@@ -139,6 +139,17 @@ namespace MoveThisHere
             filteredStorage.FilterChanged();
 
             HaulingPointNames.AssignOnSpawn(this, BaseName, loadedFromSave);
+
+            if (MP.Role == SessionRole.Host)
+            {
+                if (!loadedFromSave) HaulingPointNet.BroadcastSpawn(this);
+            }
+            else if (MP.Role == SessionRole.Client && !loadedFromSave && !MP.Applying)
+            {
+                // ONI Together will ask the host to build this marker; keep the
+                // local copy pending until HaulingPointSpawnPacket confirms it.
+                PendingHostSpawn = true;
+            }
         }
 
         private static readonly string BaseName = UI.StripLinkFormatting(STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.NAME);
@@ -158,6 +169,11 @@ namespace MoveThisHere
 
         // DeleteObject defers destruction until the end of the frame.
         internal bool Removing { get; set; }
+
+        // True only on the client-side copy created by the author's click before
+        // the host's HaulingPointSpawnPacket confirms/rekeys it.
+        [NonSerialized]
+        internal bool PendingHostSpawn;
 
         // internal, not private: Dev/DevHarness.cs presses the same user-menu
         // buttons a player clicks, so scripted tests exercise the real handler.

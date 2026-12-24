@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using HarmonyLib;
 using OniMutiplayerPatch;
 using ONI_Together.Networking;
-using ONI_Together.Networking.Packets.Tools.Build;
 using ONI_Together.Patches.World.SideScreen;
 
 static void Check(bool ok, string name)
@@ -35,46 +34,18 @@ Check(wrongVersionHarmony.Targets.Count == 0, "Unsupported ONI Together version 
 
 var activeHarmony = new Harmony();
 ModEntry.Initialize(activeHarmony, upstream);
-Check(activeHarmony.Targets.Count == 7, "Supported ONI Together installs all patch groups");
+Check(activeHarmony.Targets.Count == 3, "Supported ONI Together installs all side-screen hooks");
+
+var infoPath = Path.Combine(Path.GetTempPath(), "oni-mutiplayer-" + Guid.NewGuid().ToString("N") + ".yaml");
+try
+{
+    File.WriteAllText(infoPath, "minimumSupportedBuild: 764025\nversion: 0.9.1-alpha\nAPIVersion: 2\n");
+    Check(ModEntry.VersionFromModInfo(infoPath) == "0.9.1-alpha", "Workshop mod_info version is used");
+}
+finally { File.Delete(infoPath); }
 
 MP.Bind(upstream);
-BuildOrders.Install(harmony, upstream);
-var tool = new BuildTool();
-var packet = new BuildPacket();
-BuildOrders.Begin(tool, 17, tool.def, out var state);
-Check(BuildOrders.BeforeSend(packet), "Solo unchanged");
-BuildOrders.End(state);
 MultiplayerSession.InActiveSession = true;
-BuildOrders.Begin(tool, 17, tool.def, out state);
-Check(!BuildOrders.BeforeSend(packet), "Repeated drag early return");
-BuildOrders.RecordResult(tool, new(17), null);
-BuildOrders.RecordResult(tool, new(18), new());
-BuildOrders.RecordResult(new(), new(17), new());
-Check(!BuildOrders.BeforeSend(packet), "Rejected and unrelated placements");
-Check(BuildOrders.BeforeSend(new object())
-    && BuildOrders.BeforeSend(new BuildPacket { Cell = 18 })
-    && BuildOrders.BeforeSend(new BuildPacket { PrefabID = "Ladder" })
-    && BuildOrders.BeforeSend(new BuildPacket { Orientation = Orientation.R90 })
-    && BuildOrders.BeforeSend(new BuildPacket { ObjectLayer = ObjectLayer.Wire }), "Unrelated sends pass");
-BuildOrders.Begin(tool, 17, tool.def, out var nested);
-BuildOrders.RecordResult(tool, new(17), new());
-Check(BuildOrders.BeforeSend(packet), "Successful nested build");
-BuildOrders.End(nested);
-Check(!BuildOrders.BeforeSend(packet), "Nested success does not validate the outer attempt");
-BuildOrders.Begin(tool, 17, null, out nested);
-Check(BuildOrders.BeforeSend(packet), "A nested call without a definition masks the outer attempt");
-BuildOrders.End(nested);
-Check(!BuildOrders.BeforeSend(packet), "Outer rejection survives an invalid nested call");
-BuildOrders.End(state);
-Check(BuildOrders.BeforeSend(packet), "Finalizer restores sender");
-for (int i = 0; i < 2; i++)
-{
-    BuildOrders.Begin(tool, 17, tool.def, out state);
-    BuildOrders.RecordResult(tool, new(17), new());
-    Check(BuildOrders.BeforeSend(packet), "Independent same-cell placement " + i);
-    BuildOrders.End(state);
-}
-
 void CheckPanel(object panel, Action<Action> bind, Action trigger, int expected)
 {
     var type = panel.GetType();
@@ -122,36 +93,3 @@ MultiplayerSession.InActiveSession = true;
 SideScreens.BeforeTarget(checkbox, checkboxTarget);
 checkbox.toggle.Toggle();
 Check(soloCallbacks == 1 && other == 12, "First session bind removes only stale upstream callbacks");
-
-var write = new CodeInstruction(System.Reflection.Emit.OpCodes.Call, typeof(SimMessages).GetMethod("ModifyCell"));
-var otherCall = new CodeInstruction(System.Reflection.Emit.OpCodes.Call, typeof(Grid).GetMethod("IsValidCell"));
-var rewritten = TileUpdates.Transpile(new[] { otherCall, write }).ToArray();
-Check(rewritten[0].operand.Equals(typeof(Grid).GetMethod("IsValidCell")) &&
-    ((System.Reflection.MethodInfo)rewritten[1].operand).Name == nameof(TileUpdates.ApplyCell),
-    "World update rewrites only the simulation cell write");
-
-static bool Writes(int cell = 0, SimMessages.ReplaceType mode = SimMessages.ReplaceType.Replace)
-{
-    int before = SimMessages.Calls;
-    TileUpdates.ApplyCell(cell, 1, 293f, 1f, 0, 0, mode, false, -1);
-    return SimMessages.Calls == before + 1;
-}
-var tile = new UnityEngine.GameObject { Occupier = new() };
-Grid.Objects[0, (int)ObjectLayer.FoundationTile] = tile;
-Check(Writes(), "Blueprint does not protect the cell");
-tile.Building = new();
-Check(!Writes() && Writes(1), "Completed tile rejects stale world data only in its cell");
-Check(Writes(mode: SimMessages.ReplaceType.Other), "Other simulation modes unaffected");
-MultiplayerSession.InActiveSession = false;
-Check(Writes(), "No cell filtering outside multiplayer");
-MultiplayerSession.InActiveSession = true;
-tile.Building.Def.PrefabID = "Other";
-Check(Writes(), "Other buildings unaffected");
-tile.Building.Def.PrefabID = TileConfig.ID;
-tile.Occupier = null;
-Check(Writes(), "Tile without a simulation occupier is not protected");
-tile.Occupier = new();
-tile.Occupier.doReplaceElement = false;
-Check(Writes(), "Non-occupying foundation unaffected");
-Grid.Objects[0, (int)ObjectLayer.FoundationTile] = null;
-Check(Writes(), "World data applies again after removal");

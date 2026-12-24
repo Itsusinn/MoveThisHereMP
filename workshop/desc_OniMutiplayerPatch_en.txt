@@ -1,17 +1,15 @@
 [h1]OniMutiplayerPatch[/h1]
 
-A community patch for [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126]ONI Together[/url]. It fixes three multiplayer problems that can affect ordinary buildings. You can use it with or without Move This Here.
+A small compatibility patch for [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3630759126]ONI Together[/url] **0.9.1-alpha**. It can be used with or without Move This Here.
 
 [h2]What changes[/h2]
 [list]
-[*][b]Drag building[/b] — Passing over the same cell twice no longer sends another order when the game rejects the repeat. A fresh, valid placement still works.
 [*][b]Building settings[/b] — After you switch buildings, sliders, number fields and checkboxes stop sending changes to earlier selections.
-[*][b]Tile replacement[/b] — When duplicants finish replacing a standard tile with a different material, the new tile stays visible on clients. You can still deconstruct it normally.
 [/list]
 
 [h2]Before joining[/h2]
-Enable ONI Together and OniMutiplayerPatch on the host and all clients, then restart the game. Use matching versions across players. Tested with ONI Together 0.8.2-alpha.
+Enable ONI Together 0.9.1-alpha and OniMutiplayerPatch on the host and all clients, then restart the game. Use matching versions across players. The patch installs hooks only for ONI Together 0.9.1-alpha; other versions stay inactive.
 
-The patch adds no buildings or save data. If a tile was already missing on a client, rejoin from the host's save to refresh the colony.
+The patch adds no buildings or save data.
 
 Feedback and bug reports are welcome in the comments below.

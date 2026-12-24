@@ -4,7 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- The simulated ONI Together assembly must report the supported version. -->
-    <Version>0.8.2-alpha</Version>
+    <Version>0.9.1-alpha</Version>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../OniMutiplayerPatch/*.cs" LinkBase="Production" />

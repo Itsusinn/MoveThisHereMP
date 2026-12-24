@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using HarmonyLib;
 using KMod;
@@ -9,7 +10,7 @@ namespace OniMutiplayerPatch
 {
     public sealed class ModEntry : UserMod2
     {
-        private const string TargetVersion = "0.8.2-alpha";
+        private const string TargetVersion = "0.9.1-alpha";
 
         public override void OnAllModsLoaded(Harmony harmony, IReadOnlyList<Mod> mods)
         {
@@ -40,15 +41,42 @@ namespace OniMutiplayerPatch
                 return;
             }
 
-            Install("BuildTool.TryBuild", () => BuildOrders.Install(harmony, upstream));
-            Install("WorldUpdatePacket.OnDispatched", () => TileUpdates.Install(harmony, upstream));
             Install("SingleSliderSideScreen.SetTarget", () => SideScreens.Install(harmony, upstream, typeof(SingleSliderSideScreen)));
             Install("IntSliderSideScreen.SetTarget", () => SideScreens.Install(harmony, upstream, typeof(IntSliderSideScreen)));
             Install("SingleCheckboxSideScreen.SetTarget", () => SideScreens.Install(harmony, upstream, typeof(SingleCheckboxSideScreen)));
         }
 
+        internal static string VersionFromModInfo(string path)
+        {
+            try
+            {
+                foreach (string raw in File.ReadAllLines(path))
+                {
+                    string line = raw.Trim();
+                    if (!line.StartsWith("version:", StringComparison.OrdinalIgnoreCase)) continue;
+                    string value = line.Substring("version:".Length).Trim().Trim('"', '\'');
+                    if (value.Length > 0) return value;
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
         private static string UpstreamVersion(Assembly upstream)
         {
+            // The Workshop package labels itself 0.9.1-alpha in mod_info.yaml while
+            // its DLL was built before the version bump (0.9-alpha+<commit>).
+            try
+            {
+                string location = upstream.Location;
+                if (!string.IsNullOrEmpty(location))
+                {
+                    string version = VersionFromModInfo(Path.Combine(Path.GetDirectoryName(location), "mod_info.yaml"));
+                    if (version != null) return version;
+                }
+            }
+            catch (Exception) { }
+
             var info = upstream.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             if (string.IsNullOrEmpty(info)) return "unknown";
             int metadata = info.IndexOf('+');
