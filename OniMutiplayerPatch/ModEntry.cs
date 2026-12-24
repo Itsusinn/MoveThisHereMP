@@ -9,12 +9,26 @@ namespace OniMutiplayerPatch
 {
     public sealed class ModEntry : UserMod2
     {
+        private const string TargetVersion = "0.8.2-alpha";
+
         public override void OnAllModsLoaded(Harmony harmony, IReadOnlyList<Mod> mods)
         {
             base.OnAllModsLoaded(harmony, mods);
             var upstream = Array.Find(AppDomain.CurrentDomain.GetAssemblies(),
                 assembly => assembly.GetName().Name == "ONI_Together");
+            Initialize(harmony, upstream);
+        }
+
+        internal static void Initialize(Harmony harmony, Assembly upstream)
+        {
             if (upstream == null) return;
+            var version = UpstreamVersion(upstream);
+            if (version != TargetVersion)
+            {
+                Debug.Log("[OniMutiplayerPatch] ONI Together " + version +
+                    " is not supported (requires " + TargetVersion + "); patch inactive");
+                return;
+            }
 
             try
             {
@@ -31,6 +45,14 @@ namespace OniMutiplayerPatch
             Install("SingleSliderSideScreen.SetTarget", () => SideScreens.Install(harmony, upstream, typeof(SingleSliderSideScreen)));
             Install("IntSliderSideScreen.SetTarget", () => SideScreens.Install(harmony, upstream, typeof(IntSliderSideScreen)));
             Install("SingleCheckboxSideScreen.SetTarget", () => SideScreens.Install(harmony, upstream, typeof(SingleCheckboxSideScreen)));
+        }
+
+        private static string UpstreamVersion(Assembly upstream)
+        {
+            var info = upstream.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (string.IsNullOrEmpty(info)) return "unknown";
+            int metadata = info.IndexOf('+');
+            return metadata >= 0 ? info.Substring(0, metadata) : info;
         }
 
         private static void Install(string target, System.Action patch)

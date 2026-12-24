@@ -28,6 +28,15 @@ var harmony = new Harmony();
 new ModEntry().OnAllModsLoaded(harmony, Array.Empty<KMod.Mod>());
 Check(harmony.Targets.Count == 0, "Absent ONI Together installs no hooks");
 var upstream = typeof(MultiplayerSession).Assembly;
+
+var wrongVersionHarmony = new Harmony();
+ModEntry.Initialize(wrongVersionHarmony, typeof(object).Assembly);
+Check(wrongVersionHarmony.Targets.Count == 0, "Unsupported ONI Together version installs no hooks");
+
+var activeHarmony = new Harmony();
+ModEntry.Initialize(activeHarmony, upstream);
+Check(activeHarmony.Targets.Count == 7, "Supported ONI Together installs all patch groups");
+
 MP.Bind(upstream);
 BuildOrders.Install(harmony, upstream);
 var tool = new BuildTool();

@@ -70,9 +70,11 @@ dotnet build MoveThisHere.sln `
   /p:ONIPath="C:\Program Files (x86)\Steam\steamapps\common\OxygenNotIncluded"
 ```
 
+On NixOS, `nix develop` provides the .NET 8 SDK and PowerShell 7 for building, running the tests and invoking `scripts/workshop.ps1`.
+
 The build assembles a ready-to-use mod folder at `dist/MoveThisHere/` containing `MoveThisHere.dll`, `ONI_Together_API.dll`, `mod.yaml`, `mod_info.yaml`, `preview.png`, `anim/`, and `locales/`. Everything except the two DLLs is copied from `MoveThisHere/ModAssets/`, the single source for the mod's non-code files. `ONI_Together_API.dll` is vendored in `MoveThisHere/lib/` so no external NuGet feed is required.
 
-The independent [OniMutiplayerPatch](OniMutiplayerPatch/README.md) project packages its own DLL, two YAML files and a preview in `dist/OniMutiplayerPatch/`. Each mod loads independently from its own folder. On Steam, [MoveThisHereMP](https://steamcommunity.com/sharedfiles/filedetails/?id=3851614451) lists [OniMutiplayerPatch](https://steamcommunity.com/sharedfiles/filedetails/?id=3858840375) as a required item.
+The independent [OniMutiplayerPatch](OniMutiplayerPatch/README.md) project packages its own DLL, two YAML files and a preview in `dist/OniMutiplayerPatch/`. Each mod loads independently from its own folder. On Steam, [MoveThisHereMP](https://steamcommunity.com/sharedfiles/filedetails/?id=3860247527) lists [OniMutiplayerPatch](https://steamcommunity.com/sharedfiles/filedetails/?id=3858840375) as a required item.
 
 Running with `-Test` builds both mods and executes three test suites.
 
@@ -90,32 +92,27 @@ On Windows, use `just`, 64-bit PowerShell 7 and the desktop Steam client signed 
 |---|---|
 | `just test` | Build Release and run the tests offline. |
 | `just verify` | Build, test and compare the Workshop download with the staged package by file name and SHA-256. |
-| `just release` | Build, test and publish changed files to [MoveThisHereMP](https://steamcommunity.com/sharedfiles/filedetails/?id=3851614451), then download and verify the new revision. Matching files skip the upload. |
+| `just release` | Build, test and publish changed files to [MoveThisHereMP](https://steamcommunity.com/sharedfiles/filedetails/?id=3860247527), then download and verify the new revision. Matching files skip the upload. |
 
 The desktop workflow uses Steamworks.NET from the game install. For another library path, run `./scripts/workshop.ps1 -Mod MoveThisHere -Action Publish -Desktop -GameManaged '<game>\OxygenNotIncluded_Data\Managed'` in PowerShell 7. If a submission succeeds but verification times out, run `just verify` again after Steam finishes distributing the update.
 
-The release updates the mod files only. Workshop titles, descriptions, cover images, dependencies and the standalone OniMutiplayerPatch item are managed separately.
+The release uploads a Klei legacy ZIP through the signed-in Steam client's `ISteamRemoteStorage` API so the item keeps its `*_legacy.bin` format; ONI rejects manifest items from the newer `ISteamUGC.SetItemContent` flow. The release updates the mod files only. Workshop titles, descriptions, cover images, dependencies and the standalone OniMutiplayerPatch item are managed separately.
 
-### Workshop updates with SteamCMD (experimental)
+### Workshop updates with SteamCMD
 
-Run from the repository root on Windows. Each command runs the Release build and tests, then copies the selected mod's release files into a fresh temporary folder. `Prepare` is the default and prints the path to an update VDF without contacting Steam. Use `-SteamCmd` to specify another executable or `-GameManaged` to override the build references.
+`Prepare` is offline and prints the staged legacy ZIP and VDF without contacting Steam. `Verify` downloads the public item with SteamCMD and fails if the file list, SHA-256 hashes or legacy ZIP format differ. Use `-SteamCmd` to specify another executable, `-GameManaged` to override the build references, or `-NoBuild` to reuse `dist/`.
 
 ```powershell
 .\scripts\workshop.ps1 -Mod MoveThisHere -Action Prepare
-.\scripts\workshop.ps1 -Mod MoveThisHere -Action Verify -Account STEAM_LOGIN
+.\scripts\workshop.ps1 -Mod MoveThisHere -Action Verify
 .\scripts\workshop.ps1 -Mod OniMutiplayerPatch -Action Verify
 ```
 
-`Verify` downloads the item and fails if the file list or SHA-256 hashes differ. `Publish` runs the same comparison, skips identical content and checks the download again after an update. If Steam still serves the previous version, wait and rerun `Verify`.
-
-Without `-Account`, downloads use anonymous access. This worked for OniMutiplayerPatch's legacy ZIP. MoveThisHereMP now uses a directory and its anonymous download failed. Sign in to SteamCMD with an account that owns the game before verifying MoveThisHereMP. Replace `STEAM_LOGIN` with the Steam login name. The script disables password prompts and needs SteamCMD to remember the login.
+Without `-Account`, downloads use anonymous access. Pass `-Account STEAM_LOGIN` if SteamCMD needs a signed-in account to read the item. `Publish` requires `-Desktop`; SteamCMD's `workshop_build_item` uses the manifest pipeline and cannot preserve legacy ZIP items. Descriptions, cover images, dependencies and tags remain separate.
 
 ```powershell
-& "$env:LOCALAPPDATA\SteamCMD\steamcmd.exe" +login STEAM_LOGIN +quit
-.\scripts\workshop.ps1 -Mod MoveThisHere -Action Publish -Account STEAM_LOGIN
+.\scripts\workshop.ps1 -Mod OniMutiplayerPatch -Action Publish -Desktop
 ```
-
-The VDF targets the existing item and specifies only the game ID, item ID and content folder. Manage Workshop descriptions, cover images and dependencies separately. [Valve documents this command for testing](https://partner.steamgames.com/doc/features/workshop/implementation). A contributor successfully updated MoveThisHereMP 2.4.0 through the desktop Steamworks API and verified all 11 downloaded files. Authenticated SteamCMD uploads remain untested.
 
 ### Scripted in-game testing
 
@@ -241,7 +238,7 @@ The vanilla **Move To** tool uses `ObjectLayer.MovePlacer` too. Since 2.4.1, `Mo
 
 The automated suite checks hook selection and runs the production handlers with simulated tools, packets and grid objects. The in-game test plan records the separate LAN checks for placement and replacement.
 
-**Optional compatibility patch.** [OniMutiplayerPatch](OniMutiplayerPatch/README.md) also filters rejected build attempts when installed on its own. It protects completed ordinary tiles from late world updates after a material change and removes stale ONI Together listeners when side screens change targets. MoveThisHere still handles marker placement, settings and removal.
+**Optional compatibility patch.** [OniMutiplayerPatch](OniMutiplayerPatch/README.md) also filters rejected build attempts when installed on its own. It only installs hooks for ONI Together 0.8.2-alpha. It protects completed ordinary tiles from late world updates after a material change and removes stale ONI Together listeners when side screens change targets. MoveThisHere still handles marker placement, settings and removal.
 
 #### 2. Removal
 

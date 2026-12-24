@@ -114,6 +114,10 @@ namespace ONI_Together.Networking
             public ObjectLayer ObjectLayer = ObjectLayer.Building;
         }
     }
+    namespace Packets.World
+    {
+        static class WorldUpdatePacket { public static void OnDispatched() { } }
+    }
 }
 
 // Reproduce the upstream pattern of capturing a different target each time.

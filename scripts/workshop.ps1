@@ -2,9 +2,9 @@
 .SYNOPSIS
     Prepare, verify or update an existing Oxygen Not Included Workshop item.
 .DESCRIPTION
-    Prepare is offline and prints a VDF path. Verify downloads the public copy.
-    Publish skips identical content. Use -Desktop with the signed-in Steam client
-    or supply -Account for SteamCMD. No password is read by this script.
+    Items use the Klei legacy ZIP format. Prepare is offline and prints the
+    staged ZIP and VDF. Desktop publishing uploads the ZIP through the signed-in
+    Steam client's legacy RemoteStorage API; SteamCMD is only used for Verify.
 #>
 [CmdletBinding()]
 param(
@@ -16,6 +16,7 @@ param(
     [ValidatePattern('^[A-Za-z0-9_]+$')]
     [string]$Account,
     [switch]$Desktop,
+    [switch]$NoBuild,
     [string]$SteamCmd = "$env:LOCALAPPDATA\SteamCMD\steamcmd.exe",
     [string]$GameManaged
 )
@@ -25,7 +26,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $appId = '457140'
 $files = @('mod.yaml', 'mod_info.yaml', 'preview.png')
 if ($Mod -eq 'MoveThisHere') {
-    $item = '3851614451'
+    $item = '3860247527'
     $files += @('MoveThisHere.dll', 'MoveThisHere.pdb', 'ONI_Together_API.dll',
         'locales/en.po', 'locales/zh.po', 'anim/assets/haulingpoint/haulingpoint_0.png',
         'anim/assets/haulingpoint/haulingpoint_anim.bytes', 'anim/assets/haulingpoint/haulingpoint_build.bytes')
@@ -60,6 +61,19 @@ function Get-LegacyHashes([string]$Archive) {
     return $hashes
 }
 
+function New-LegacyZip([string]$Content, [string]$ZipPath) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $prefix = $Content.TrimEnd([char[]]@('\', '/')) + [IO.Path]::DirectorySeparatorChar
+    $archive = [IO.Compression.ZipFile]::Open($ZipPath, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem -LiteralPath $Content -Recurse -File -Force) {
+            $name = $file.FullName.Substring($prefix.Length).Replace('\', '/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive, $file.FullName, $name, [IO.Compression.CompressionLevel]::Optimal)
+        }
+    } finally { $archive.Dispose() }
+}
+
 function Invoke-WorkshopCommand([string]$Login, [string[]]$Command) {
     Push-Location (Split-Path -Parent $SteamCmd)
     try {
@@ -83,20 +97,21 @@ function Get-SteamCmdDownload {
 }
 
 function Test-WorkshopContent($download) {
+    # ONI only installs legacy ZIP items (`*_legacy.bin`). A directory of
+    # unpacked files is a manifest item and must not be published for ONI.
+    $archive = $null
     if ($download.PSIsContainer) {
-        $remote = Get-FolderHashes $download.FullName
-        # On migration Steam leaves the previous ZIP alongside the new manifest's files.
-        foreach ($name in @($remote.Keys)) {
-            if ($name -match '^[0-9]+_legacy\.bin$') {
-                Write-Host "Ignoring old Steam cache file $name."
-                $remote.Remove($name)
-            }
-        }
+        $archive = Get-ChildItem -LiteralPath $download.FullName -File -Filter '*_legacy.bin' |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
     } else {
-        Write-Host "Item $item uses the Klei legacy ZIP format."
-        $remote = Get-LegacyHashes $download.FullName
+        $archive = $download
     }
-    if (!$remote.Count) { throw "Empty Workshop download for $item." }
+    if (!$archive) {
+        throw "Workshop item $item is not a Klei legacy ZIP (no *_legacy.bin). ONI only accepts legacy ZIP items."
+    }
+    Write-Host "Item $item uses the Klei legacy ZIP format."
+    $remote = Get-LegacyHashes $archive.FullName
+    if (!$remote.Count) { throw "Empty Workshop archive for $item." }
     $different = @($local.Keys + $remote.Keys | Sort-Object -Unique | Where-Object { $local[$_] -ne $remote[$_] })
     if ($different.Count) {
         Write-Host "Different files: $($different -join ', ')"
@@ -106,12 +121,14 @@ function Test-WorkshopContent($download) {
     return $true
 }
 
-$buildArgs = @('-Configuration', 'Release', '-Test')
-if ($GameManaged) { $buildArgs += @('-GameManaged', $GameManaged) }
-& "$root\build.cmd" @buildArgs
-if ($LASTEXITCODE) { throw 'Release build or tests failed.' }
+if (!$NoBuild) {
+    $buildArgs = @('-Configuration', 'Release', '-Test')
+    if ($GameManaged) { $buildArgs += @('-GameManaged', $GameManaged) }
+    & "$root\build.cmd" @buildArgs
+    if ($LASTEXITCODE) { throw 'Release build or tests failed.' }
+}
 
-# Only copy known payload files. Keep the VDF outside the upload directory.
+# Only copy known payload files. Keep the VDF and ZIP outside the upload directory.
 $source = Join-Path $root "dist\$Mod"
 $work = Join-Path ([IO.Path]::GetTempPath()) ("oni-workshop-" + [guid]::NewGuid().ToString('N'))
 $content = Join-Path $work $Mod
@@ -121,6 +138,8 @@ foreach ($name in $files) {
     Copy-Item -LiteralPath (Join-Path $source $name) -Destination $target
 }
 $local = Get-FolderHashes $content
+$zip = Join-Path $work "$Mod.zip"
+New-LegacyZip $content $zip
 $vdf = Join-Path $work "$Mod.vdf"
 $config = @"
 "workshopitem"
@@ -131,6 +150,7 @@ $config = @"
 }
 "@
 [IO.File]::WriteAllText($vdf, $config, [Text.UTF8Encoding]::new($false))
+Write-Host "Legacy ZIP: $zip"
 Write-Host "Update VDF: $vdf"
 if ($Action -eq 'Prepare') { return }
 
@@ -140,22 +160,17 @@ if ($Desktop) {
         $GameManaged = "${env:ProgramFiles(x86)}\Steam\steamapps\common\OxygenNotIncluded\OxygenNotIncluded_Data\Managed"
     }
     . "$PSScriptRoot\workshop-desktop.ps1"
-    Invoke-DesktopWorkshop -Managed $GameManaged -GameId $appId -ItemId $item -Directory $content -Publish:($Action -eq 'Publish')
+    Invoke-DesktopWorkshop -Managed $GameManaged -GameId $appId -ItemId $item -Directory $content -Zip $zip -Publish:($Action -eq 'Publish')
     return
+}
+
+if ($Action -eq 'Publish') {
+    throw 'ONI Workshop items require the legacy ZIP upload through the signed-in desktop Steam client. Rerun with -Desktop.'
 }
 
 $SteamCmd = (Get-Item -LiteralPath $SteamCmd).FullName
 if (Test-WorkshopContent (Get-SteamCmdDownload)) {
-    if ($Action -eq 'Publish') { Write-Host 'No changes. Skipped upload.' }
+    Write-Host 'Verified current Workshop content.'
     return
 }
 if ($Action -eq 'Verify') { throw "Public Workshop content differs from $Mod." }
-if (!$Account -or $Account -eq 'anonymous') { throw 'Specify a Steam login with update permission using -Account.' }
-
-Write-Host "Submitting $Mod to existing item $item."
-# Some SteamCMD versions only print "Success." without an ID. Verify the actual item.
-Invoke-WorkshopCommand $Account @('+workshop_build_item', $vdf) | Out-Null
-Write-Host "Checking the public copy of $item after submission."
-if (!(Test-WorkshopContent (Get-SteamCmdDownload))) {
-    throw 'Public copy does not match yet. Retry Verify after propagation, not Publish.'
-}

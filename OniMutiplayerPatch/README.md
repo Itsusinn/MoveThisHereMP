@@ -4,7 +4,7 @@ A standalone compatibility mod for ONI Together **0.8.2-alpha**. It adds no buil
 
 ## Install
 
-Copy the entire `dist/OniMutiplayerPatch` folder to `Documents\Klei\OxygenNotIncluded\mods\Local\`. Enable OniMutiplayerPatch and ONI Together on the host and every client, then restart. Use matching versions across peers. Without ONI Together the mod installs no hooks.
+Copy the entire `dist/OniMutiplayerPatch` folder to `Documents\Klei\OxygenNotIncluded\mods\Local\`. Enable OniMutiplayerPatch and ONI Together **0.8.2-alpha** on the host and every client, then restart. Use matching versions across peers. The patch installs hooks only for ONI Together 0.8.2-alpha; any other version logs `ONI Together <version> is not supported (requires 0.8.2-alpha); patch inactive` and leaves the game untouched.
 
 ## Fixes
 
@@ -18,14 +18,14 @@ The first two fixes run on the sender. Tile protection runs on the receiving cli
 
 | File | Responsibility |
 |---|---|
-| `ModEntry.cs` | Locate ONI Together at runtime, check the active session and install five hooks independently. |
+| `ModEntry.cs` | Locate ONI Together's assembly at runtime, verify its informational version and install five hooks independently. |
 | `BuildOrders.cs` | Track the innermost build attempt on each thread until the Harmony finalizer restores its parent. |
 | `SideScreens.cs` | Identify callbacks by the enclosing ONI Together patch type for each of the three panels. |
 | `TileUpdates.cs` | Redirect the world packet's call to `SimMessages.ModifyCell` and check the current foundation at dispatch time. |
 | `ModAssets/` | Mod metadata and the 600 × 600 Workshop preview. |
 | `../tests/OniMutiplayerPatch.Tests/` | Console tests using the production sources and simulated game types. |
 
-Check both logs for five `[OniMutiplayerPatch] ... installed` lines. A missing target or a changed world packet can disable a fix. Check warnings with the same prefix before trusting the result on another version.
+Check both logs for five `[OniMutiplayerPatch] ... installed` lines. Without ONI Together no hooks are installed; any version other than 0.8.2-alpha logs `ONI Together <version> is not supported (requires 0.8.2-alpha); patch inactive`. A missing target or a changed world packet can disable a fix. Check warnings with the same prefix before trusting the result on another version.
 
 ## Build and test
 
