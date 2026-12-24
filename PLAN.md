@@ -30,6 +30,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 - `DONE` 独立打包，修复拖建无效发包、侧屏旧回调累积、普通 Tile 换材完工后客机缺砖。验证独立运行及与 MoveThisHere 2.4.0 联用（[测试清单](OniMutiplayerPatch/README.md)、AGENTS.md §3.15）。
 - `DONE` 仅在 ONI Together 0.8.2-alpha 时安装补丁钩子；其他版本或缺失时记录 inactive 并保持无钩子（`tests/OniMutiplayerPatch.Tests`）。
 - `DONE` 1.0.0 已独立发布，MoveThisHereMP 的工坊必需物品已包含该补丁（AGENTS.md §10.2）。
+- `DONE` 1.0.1 已按 legacy ZIP 流程发布并通过 SteamCMD 匿名校验（AGENTS.md §10.7）。
 - `DONE` 补丁工坊简中名改为「缺氧联机修复补丁」，随心搬运的中英文简介已注明联机依赖并链接到补丁。
 - `TODO` 有可用的整数滑块目标后补做实机重绑和改值。目前仅模拟覆盖（AGENTS.md §3.15）。
 - `TODO` 复查普通砖拆除后返料的落点与时序，比较连续多格快照和同一 NetId（AGENTS.md §3.15）。

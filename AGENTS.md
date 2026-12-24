@@ -971,4 +971,13 @@ $probe  = '<repo-root>\_tools\probe\bin\Release\net8.0\probe.dll'
 - 旧条目 `3851614451` 的简介需要提示用户取消订阅并迁移到新条目；简介中不要加入 GitHub 等站外链接。
 - **发布规则：** 缺氧工坊只接受 legacy ZIP（`ugchandle`、`manifest -1`）。不要用 `ISteamUGC.SetItemContent` 或当前 `just release` 路径发布 MoveThisHere；下一次发布前必须把发布脚本改为旧 RemoteStorage 的 `FileWrite` + `FileShare` + `PublishWorkshopFile` / `UpdatePublishedFileFile` 的 ZIP 流程，并用 SteamCMD 匿名下载确认得到 `*_legacy.bin`。`workshop_build_item` 也走 manifest 管线，不能用来恢复 legacy。
 - 旧 API 更新文案（`UpdatePublishedFileDescription`）必须与 `FileShare` 后的 `UpdatePublishedFileFile` 一起提交；仅改文案会得到 `Upload File Not Found` / `AccessDenied`。若旧云端文件名 `FileShare` 返回 `FileNotFound`，换一个新的云端文件名可拿到新的 handle，但账号级编辑被拒时最终 commit 仍可能返回 `AccessDenied`，此时改用网页手动更新。
+- 2026-12-25 已按上述规则改写发布脚本并用于 OniMutiplayerPatch 1.0.1，见 §10.7。
+
+#### 10.7 OniMutiplayerPatch 1.0.1 门控与 legacy ZIP 发布（2026-12-25）
+
+- 版本门控：`ModEntry` 只在程序集 `AssemblyInformationalVersionAttribute` 去掉 `+` 后的构建元数据后等于 `0.8.2-alpha` 时安装五个钩子；缺失或版本不符时不安装。`mod_info.yaml` 升到 `1.0.1`。
+- 发布脚本：`scripts/workshop.ps1` 暂存发布文件并生成扁平 ZIP；`scripts/workshop-desktop.ps1` 在子进程以 AppID `636750` 调用 `ISteamRemoteStorage.FileWrite` + `FileShare` + `CreatePublishedFileUpdateRequest` + `UpdatePublishedFileFile` + `CommitPublishedFileUpdate` 更新内容，父进程以 `457140` 下载校验；`-Action Publish` 不带 `-Desktop` 会拒绝。MoveThisHere 条目改为 `3860247527`。Verify 要求下载为 `*_legacy.bin`。
+- 实测环境：Linux + 已登录且拥有条目的桌面 Steam，链接游戏 Linux 版 `Plugins/AnyCPU/libsteam_api.so` 与 `com.rlabrecque.steamworks.net.dll`。执行 `pwsh scripts/workshop.ps1 -Mod OniMutiplayerPatch -Action Publish -Desktop -NoBuild -GameManaged '<game>/OxygenNotIncluded_Data/Managed'`：`CommitPublishedFileUpdate k_EResultOK`，新 revision `1798132258`，文件 83175 字节，云端文件名 `oni_3858840375_452e3b2b7f73.zip`，桌面下载得到 `*_legacy.bin`，4 个文件 SHA-256 与 `dist/OniMutiplayerPatch` 完全一致。工坊标题、标签、描述长度与预览 handle 均未变。
+- SteamCMD 匿名 `-Action Verify` 也按 `*_legacy.bin` 校验通过（4 个文件全部匹配）。未更新工坊文案、标签、依赖或预览。
+- `flake.nix`/`flake.lock` 提供 `dotnet-sdk_8` 和 `powershell`，`nix develop` 可运行构建、三项测试和 `scripts/workshop.ps1`。
 
