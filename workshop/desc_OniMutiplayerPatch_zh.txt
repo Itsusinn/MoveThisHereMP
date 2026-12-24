@@ -8,7 +8,7 @@
 [/list]
 
 [h2]使用方法[/h2]
-主机和所有客户端都要启用 ONI Together 0.9.1-alpha 和 OniMutiplayerPatch，然后重启游戏。请确保所有玩家使用的模组版本一致。补丁仅对 ONI Together 0.9.1-alpha 安装钩子，其他版本保持不激活。
+主机和所有客户端都要启用 ONI Together 0.9.1-alpha 和 OniMutiplayerPatch，然后重启游戏。请确保所有玩家使用的模组版本一致。补丁仅对 ONI Together 0.9.1-alpha 安装钩子，其他版本保持不激活并弹出警告窗口。
 
 补丁不添加建筑或存档数据。
 

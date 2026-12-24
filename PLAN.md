@@ -33,6 +33,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 - `DONE` 1.0.1 已按 legacy ZIP 流程发布并通过 SteamCMD 匿名校验（AGENTS.md §10.7）。
 - `DONE` 补丁工坊简中名改为「缺氧联机修复补丁」，随心搬运的中英文简介已注明联机依赖并链接到补丁。
 - `DONE` 迁移到 ONI Together 0.9.1-alpha：目标版本门控改读 `mod_info.yaml`（回退程序集版本），删除已被上游生命周期/世界更新修复的 `BuildOrders`、`TileUpdates`，版本升至 1.1.0（`tests/OniMutiplayerPatch.Tests`）。
+- `DONE` 检测到不适配的 ONI Together 版本时记录 inactive 并延迟到前端就绪后弹出模态警告窗（`CompatibilityWarning.cs`）。
 - `TODO` 在 ONI Together 0.9.1-alpha 实机复测侧屏单/整数滑块与复选框重绑。
 - `TODO` 有可用的整数滑块目标后补做实机重绑和改值。目前仅模拟覆盖（AGENTS.md §3.15）。
 - `TODO` 复查普通砖拆除后返料的落点与时序，比较连续多格快照和同一 NetId（AGENTS.md §3.15）。

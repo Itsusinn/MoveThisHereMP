@@ -31,6 +31,11 @@ var upstream = typeof(MultiplayerSession).Assembly;
 var wrongVersionHarmony = new Harmony();
 ModEntry.Initialize(wrongVersionHarmony, typeof(object).Assembly);
 Check(wrongVersionHarmony.Targets.Count == 0, "Unsupported ONI Together version installs no hooks");
+Check(ConfirmDialogScreen.LastTitle == "OniMutiplayerPatch" &&
+    ConfirmDialogScreen.LastMessage != null &&
+    ConfirmDialogScreen.LastMessage.Contains("is not supported") &&
+    ConfirmDialogScreen.LastMessage.Contains("requires 0.9.1-alpha"),
+    "Unsupported ONI Together version shows a warning popup");
 
 var activeHarmony = new Harmony();
 ModEntry.Initialize(activeHarmony, upstream);

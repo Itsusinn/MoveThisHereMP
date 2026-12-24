@@ -8,7 +8,7 @@ A small compatibility patch for [url=https://steamcommunity.com/sharedfiles/file
 [/list]
 
 [h2]Before joining[/h2]
-Enable ONI Together 0.9.1-alpha and OniMutiplayerPatch on the host and all clients, then restart the game. Use matching versions across players. The patch installs hooks only for ONI Together 0.9.1-alpha; other versions stay inactive.
+Enable ONI Together 0.9.1-alpha and OniMutiplayerPatch on the host and all clients, then restart the game. Use matching versions across players. The patch installs hooks only for ONI Together 0.9.1-alpha; other versions stay inactive and show a warning dialog.
 
 The patch adds no buildings or save data.
 

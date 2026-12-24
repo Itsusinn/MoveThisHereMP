@@ -4,7 +4,7 @@ A standalone compatibility mod for ONI Together **0.9.1-alpha**. It adds no buil
 
 ## Install
 
-Copy the entire `dist/OniMutiplayerPatch` folder to `Documents\Klei\OxygenNotIncluded\mods\Local\`. Enable OniMutiplayerPatch and ONI Together **0.9.1-alpha** on the host and every client, then restart. Use matching versions across peers. The patch installs hooks only for ONI Together 0.9.1-alpha; any other version logs `ONI Together <version> is not supported (requires 0.9.1-alpha); patch inactive` and leaves the game untouched.
+Copy the entire `dist/OniMutiplayerPatch` folder to `Documents\Klei\OxygenNotIncluded\mods\Local\`. Enable OniMutiplayerPatch and ONI Together **0.9.1-alpha** on the host and every client, then restart. Use matching versions across peers. The patch installs hooks only for ONI Together 0.9.1-alpha; any other version leaves the game untouched and shows a modal warning dialog while logging `ONI Together <version> is not supported (requires 0.9.1-alpha); patch inactive`.
 
 ## Fixes
 
@@ -17,11 +17,12 @@ ONI Together 0.9.1-alpha already handles the older drag-order filtering and post
 | File | Responsibility |
 |---|---|
 | `ModEntry.cs` | Locate ONI Together's assembly at runtime, verify its version and install the three side-screen hooks independently. |
+| `CompatibilityWarning.cs` | Show a deferred modal warning when ONI Together is an unsupported version. |
 | `SideScreens.cs` | Identify callbacks by the enclosing ONI Together patch type for each of the three panels. |
 | `ModAssets/` | Mod metadata and the 600 × 600 Workshop preview. |
 | `../tests/OniMutiplayerPatch.Tests/` | Console tests using the production sources and simulated game types. |
 
-Check both logs for three `[OniMutiplayerPatch] ... installed` lines. Without ONI Together no hooks are installed; any version other than 0.9.1-alpha logs `ONI Together <version> is not supported (requires 0.9.1-alpha); patch inactive`. A missing target can disable a fix. Check warnings with the same prefix before trusting the result on another version.
+Check both logs for three `[OniMutiplayerPatch] ... installed` lines. Without ONI Together no hooks are installed; any version other than 0.9.1-alpha logs `ONI Together <version> is not supported (requires 0.9.1-alpha); patch inactive` and shows a modal warning dialog once the frontend is ready. A missing target can disable a fix. Check warnings with the same prefix before trusting the result on another version.
 
 ## Build and test
 

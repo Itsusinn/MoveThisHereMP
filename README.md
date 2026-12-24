@@ -244,7 +244,7 @@ The vanilla **Move To** tool uses `ObjectLayer.MovePlacer` too. Since 2.4.1, `Mo
 
 The automated suite checks placement validation, material normalisation, marker spawn broadcast/adoption, upstream lifecycle exclusion and the remaining handlers with simulated game state. The in-game test plan records the LAN checks; the 0.9.1-alpha lifecycle path still needs an in-game regression pass.
 
-**Optional compatibility patch.** [OniMutiplayerPatch](OniMutiplayerPatch/README.md) only removes stale ONI Together side-screen listeners when a panel changes targets; it installs hooks only for ONI Together 0.9.1-alpha. Its former drag-order and tile-update fixes are obsolete because 0.9.1-alpha already handles those cases. MoveThisHere still handles marker placement, settings and removal.
+**Optional compatibility patch.** [OniMutiplayerPatch](OniMutiplayerPatch/README.md) only removes stale ONI Together side-screen listeners when a panel changes targets; it installs hooks only for ONI Together 0.9.1-alpha and shows a modal warning when another version is loaded. Its former drag-order and tile-update fixes are obsolete because 0.9.1-alpha already handles those cases. MoveThisHere still handles marker placement, settings and removal.
 
 #### 2. Removal
 

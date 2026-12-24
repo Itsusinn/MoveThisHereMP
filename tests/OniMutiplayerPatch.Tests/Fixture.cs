@@ -32,11 +32,60 @@ namespace KMod
 
 namespace UnityEngine
 {
-    public class GameObject { }
+    public class GameObject
+    {
+        public GameObject(string name = "") { }
+        public T AddComponent<T>() where T : new() => new T();
+    }
+    public class MonoBehaviour
+    {
+        public GameObject gameObject = new();
+    }
+    public static class Object
+    {
+        public static void DontDestroyOnLoad(GameObject go) { }
+        public static void Destroy(GameObject go) { }
+    }
     public static class Debug
     {
         public static void Log(string message) { }
         public static void LogWarning(string message) => throw new Exception(message);
+    }
+}
+
+class KScreen { public UnityEngine.GameObject gameObject = new(); }
+class ConfirmDialogScreen : KScreen
+{
+    public static string LastTitle;
+    public static string LastMessage;
+    public void PopupConfirmDialog(string text, Action onConfirm, Action onCancel, string configurableText,
+        Action onConfigurable, string title, string confirmText, string cancelText, object image)
+    {
+        LastTitle = title;
+        LastMessage = text;
+    }
+}
+class KScreenManager
+{
+    public static KScreenManager Instance = new();
+    public KScreen StartScreen(UnityEngine.GameObject prefab, UnityEngine.GameObject parent)
+        => new ConfirmDialogScreen();
+}
+class ScreenPrefabs
+{
+    public static ScreenPrefabs Instance = new();
+    public ConfirmDialogScreen ConfirmDialogScreen = new();
+}
+class Global
+{
+    public static Global Instance = new();
+    public UnityEngine.GameObject globalCanvas = new();
+}
+static class STRINGS
+{
+    public static class UI
+    {
+        public static class CONFIRMDIALOG { public static string OK = "OK"; }
     }
 }
 

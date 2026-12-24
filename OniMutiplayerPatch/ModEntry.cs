@@ -10,7 +10,7 @@ namespace OniMutiplayerPatch
 {
     public sealed class ModEntry : UserMod2
     {
-        private const string TargetVersion = "0.9.1-alpha";
+        internal const string TargetVersion = "0.9.1-alpha";
 
         public override void OnAllModsLoaded(Harmony harmony, IReadOnlyList<Mod> mods)
         {
@@ -28,6 +28,7 @@ namespace OniMutiplayerPatch
             {
                 Debug.Log("[OniMutiplayerPatch] ONI Together " + version +
                     " is not supported (requires " + TargetVersion + "); patch inactive");
+                CompatibilityWarning.Show(version);
                 return;
             }
 
