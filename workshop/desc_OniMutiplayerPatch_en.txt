@@ -4,12 +4,13 @@ A small compatibility patch for [url=https://steamcommunity.com/sharedfiles/file
 
 [h2]What changes[/h2]
 [list]
-[*][b]Building settings[/b] — After you switch buildings, sliders, number fields and checkboxes stop sending changes to earlier selections.
+[*][b]Reused building panels[/b] — When a building settings panel switches targets, ONI Together adds a new callback without removing the old one, so later changes can still be sent to a building you selected earlier. The patch removes only ONI Together's stale callbacks before the panel rebinds. It covers single-slider, integer-slider and single-checkbox panels, including their sliders, number fields and checkboxes. ONI Together still handles target binding, value rounding and outgoing updates; game and other mod callbacks remain untouched.
+[*][b]In-session only[/b] — Cleanup runs only during an active ONI Together session. Solo games and panels opened without a session are not modified.
 [/list]
 
 [h2]Before joining[/h2]
-Enable ONI Together 0.9.1-alpha and OniMutiplayerPatch on the host and all clients, then restart the game. Use matching versions across players. The patch installs hooks only for ONI Together 0.9.1-alpha; other versions stay inactive and show a warning dialog.
+Enable ONI Together 0.9.1-alpha and OniMutiplayerPatch on the host and all clients, then restart the game. Use matching versions across players. The patch installs hooks only for ONI Together 0.9.1-alpha; other versions stay inactive and show a warning dialog once the main menu loads.
 
-The patch adds no buildings or save data.
+The patch adds no buildings, save data or packet types. It does not repair missing network identities or hide ONI Together's "Lookup failed" log warnings. Drag-order and tile-replacement fixes from 1.0.x are no longer included because ONI Together 0.9.1-alpha handles them.
 
 Feedback and bug reports are welcome in the comments below.
