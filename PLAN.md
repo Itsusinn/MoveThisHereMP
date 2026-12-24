@@ -10,6 +10,19 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 ## 现在（Now）
 
+### 方案 A+：精简搬运点并接入 ONI Together 原生同步（2.6.0）
+
+- `DONE` 每格唯一搬运点：同格已有搬运点时 `HaulingPointPlacementPatch` 与运行时索引拒绝放置；读档时同格多个搬运点保留首个 live 入口，其余在 `OnSpawn` 拒绝（不删除已有对象）。
+- `DONE` 删除 `HaulingPointRenamePatch`、`HaulingPointFilterPatch`、`FilterSync`、`HaulingPointRenamePacket`、`HaulingPointFilterPacket`、`HaulingPointSpawnPacket`，改名/筛选/容量/复制改走上游 `UserNameableChangePacket` / `TreeFilterable` + `BuildingConfigPacket` / `SingleSlider` / `CopySettingsToolPacket`；删除 `UpstreamPacketSender`，容量/改名/筛选不再有自定义包；`HaulingPointSliderPatch` 精简为只拦截已离开搬运点的旧滑块回调；保留 `OniMutiplayerPatch` 的三屏旧回调清理。
+- `DONE` 移除 `UpstreamLifecyclePatch`、`UpstreamDeconstructPatch`，搬运点进入 `BuildingLifecycleSyncer` 的 cell + layer 生命周期。
+- `DONE` 保留 `HaulingPointStoragePacket`（存量与掉落 NetId）；`HaulingPointDespawnPacket` 保留最小 host 权威移除请求/广播，按格寻址；`HaulingPointStatePacket` 精简为仅三个开关字段。
+- `DONE` 容量改由上游 `ISingleSliderControl` 滑块路径同步，自定义包不再携带容量；复制设置由本模组三个开关字段与复制后本地容量处理。
+- `DONE` 单测、文档、Linux/dotnet Release 构建与测试（2026-12-25）；实机双端回归待 Linux ONI 测试环境（本机未安装 ONI，未执行实机验证，README 2.6.0 测试项未勾选）。
+
+### 旧任务
+
+- `DONE` 2.5.1 修复同格堆叠生成与掉落合并（AGENTS.md §3.17）。
+
 ### 原版移动与搬运点
 
 - `DONE` 2.4.1 修复原版「移动至」与搬运点争用目标格引起的崩溃，已实测单机和双端 LAN（AGENTS.md §3.16）。

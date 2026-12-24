@@ -7,6 +7,8 @@ using UnityEngine;
 
 // These doubles model the game and transport boundaries. The tests call the
 // production patch handlers and packet handlers without loading Unity.
+// Since 2.6.0 a cell holds at most one hauling point, so the simulated peers
+// key markers by cell rather than by (cell, name).
 namespace UnityEngine
 {
     public class Component { }
@@ -21,13 +23,19 @@ namespace UnityEngine
         public static T[] FindObjectsOfType<T>() => throw new InvalidOperationException("Unexpected scene scan");
     }
 
-    public sealed class GameObject(string material, float temperature, HaulingPoint marker)
+    public sealed class GameObject
     {
+        public GameObject(string material, float temperature, HaulingPoint marker)
+        {
+            Material = material;
+            Temperature = temperature;
+            Marker = marker;
+        }
         public GameObject(string name) : this(name, 0, null) { }
         public bool activeInHierarchy = true;
         public void AddComponent<T>() { }
-        public string Material = material;
-        public float Temperature = temperature;
+        public string Material;
+        public float Temperature;
         public PrimaryElement Primary = new();
         public Pickupable PickupableComponent;
         public Building BuildingComponent;
@@ -35,8 +43,9 @@ namespace UnityEngine
         public BuildingComplete CompleteComponent;
         public CancellableMove MoveOrder;
         public int NetId;
+        public HaulingPoint Marker;
         public T GetComponent<T>() where T : class =>
-            (marker as T) ?? (PickupableComponent as T) ?? (Primary as T) ??
+            (Marker as T) ?? (PickupableComponent as T) ?? (Primary as T) ??
             (BuildingComponent as T) ?? (ConstructableComponent as T) ?? (CompleteComponent as T) ?? (MoveOrder as T);
         public Tag PrefabID() => new(Material);
         public void SetActive(bool active) { }
@@ -124,6 +133,7 @@ public readonly record struct Vector3(int Cell);
 public static class Mathf
 {
     public static float Max(float a, float b) => Math.Max(a, b);
+    public static float Clamp(float value, float min, float max) => Math.Clamp(value, min, max);
 }
 
 public static class ElementLoader
@@ -174,14 +184,6 @@ public static class Grid
     public static Vector3 CellToPosCCC(int cell, SceneLayer layer) => default;
 }
 
-public sealed class BuildTool
-{
-    private BuildingDef def = Assets.HaulingPoint;
-    public BuildingDef Def { get => def; set => def = value; }
-    public Orientation GetBuildingOrientation { get; set; }
-    private void TryBuild(int cell) { }
-}
-
 public sealed class BuildingDef(string prefabId)
 {
     public string PrefabID = prefabId;
@@ -189,9 +191,6 @@ public sealed class BuildingDef(string prefabId)
     public static bool DeferBuildSpawn;
     public ObjectLayer ReplacementLayer = ObjectLayer.NumLayers;
     public bool Replaceable;
-
-    public GameObject Instantiate(Vector3 pos, Orientation orientation, IList<Tag> materials, int layer)
-        => throw new NotSupportedException();
 
     public GameObject Build(int cell, Orientation orientation, object scene, IList<Tag> elements,
         float temperature, string facade, bool playsound, float time)
@@ -237,75 +236,43 @@ public sealed class UserNameable(string name) : MonoBehaviour
 {
     public string savedName = name;
     public HaulingPoint Point;
+    public bool IsSpawned;
     public Action OnSet;
     public static readonly List<string> GenericSends = [];
     public T GetComponent<T>() where T : class => Point as T;
 
+    // Mirrors the game: UserNameable.OnSpawn fills an empty saved name with the
+    // localized title. HaulingPoint.OnSpawn then numbers it (in session) or keeps
+    // the localized title (solo).
+    public void Spawn(string localizedTitle)
+    {
+        IsSpawned = true;
+        if (string.IsNullOrEmpty(savedName)) SetName(localizedTitle);
+    }
+
     public void SetName(string newName)
     {
-        HaulingPointRenamePatch.Rename state = null;
-        try
-        {
-            if (HaulingPointRenamePatch.BeforeSetName(this, newName, out state))
-            {
-                savedName = newName;
-                OnSet?.Invoke();
-            }
-
-            // Harmony still runs the upstream postfix when a prefix skipped SetName.
-            if (MP.InSession && HaulingPointRenamePatch.BeforeSend(
-                new ONI_Together.Networking.Packets.World.Buildings.UserNameableChangePacket(NetId, newName)))
-                GenericSends.Add(newName);
-        }
-        finally { HaulingPointRenamePatch.Finalizer(state); }
+        savedName = newName;
+        OnSet?.Invoke();
+        // ONI Together 0.9.1's UserNameable postfix sends UserNameableChangePacket
+        // to all other peers when the component has spawned.
+        if (MP.InSession && IsSpawned) GenericSends.Add(newName);
     }
 }
 
 public sealed class TreeFilterable(HaulingPoint point, int cell) : MonoBehaviour
 {
     public int Cell = cell;
-    public int GenericSends;
-    public Action OnUpdate;
     private readonly HashSet<Tag> tags = [];
     public T GetComponent<T>() where T : class => point as T;
     public HashSet<Tag> GetTags() => tags;
-
-    private void OnSpawn() => HaulingPointFilterPatch.AfterSpawn(this);
-    public void Spawn(params string[] saved)
-    {
-        UpdateFilters(saved.Select(name => new Tag(name)).ToHashSet());
-        OnSpawn();
-    }
-
     public void UpdateFilters(HashSet<Tag> next)
     {
-        HaulingPointFilterPatch.BeforeUpdate(this, next);
         tags.Clear();
         tags.UnionWith(next);
-        OnUpdate?.Invoke();
     }
-
-    public void AddTagToFilter(Tag tag) => Change(tag, true);
-    public void RemoveTagFromFilter(Tag tag) => Change(tag, false);
-
-    private void Change(Tag tag, bool add)
-    {
-        HaulingPointFilterPatch.Edit state;
-        if (add) HaulingPointFilterPatch.BeforeAdd(this, tag, out state);
-        else HaulingPointFilterPatch.BeforeRemove(this, tag, out state);
-        try
-        {
-            if (tags.Contains(tag) == add) return;
-            var next = new HashSet<Tag>(tags);
-            if (add) next.Add(tag);
-            else next.Remove(tag);
-            UpdateFilters(next);
-            // ONI Together's postfix sends on both peers, even while MP.Applying.
-            var packet = new BuildingConfigPacket(Cell, NetId, tag.Name, add);
-            if (MP.InSession && HaulingPointFilterPatch.BeforeSend(packet)) GenericSends++;
-        }
-        finally { HaulingPointFilterPatch.Finalizer(state); }
-    }
+    public void AddTagToFilter(Tag tag) => tags.Add(tag);
+    public void RemoveTagFromFilter(Tag tag) => tags.Remove(tag);
 }
 
 public sealed class KSelectable;
@@ -332,11 +299,34 @@ namespace MoveThisHere
         public const string Id = "HaulingPoint";
     }
 
-    public sealed class HaulingPoint(int cell, string name, float capacity = 100f)
+    public sealed class HaulingPoint
     {
+        public const string LocalizedTitle = "Hauling Point";
         public int Reads;
         public bool Destroyed;
-        private readonly GameObject go = new("HaulingPoint");
+        internal bool removed;
+        private readonly GameObject go;
+        public int Cell;
+        public float Capacity;
+        public bool WillSelfDestruct;
+        public bool willSpill;
+        public bool allowManualPumpingStationFetching;
+        public bool isSpawned;
+        public bool loadedFromSave;
+        private UserNameable userNameable;
+        private TreeFilterable tree;
+        public readonly DeconstructableHaulingPoint Removal = new();
+        public readonly Storage StorageData = new();
+        public readonly KSelectable Selectable = new();
+
+        public HaulingPoint(int cell, string name, float capacity = 100f)
+        {
+            Cell = cell;
+            Capacity = capacity;
+            go = new GameObject("HaulingPoint", 293.15f, this);
+            userNameable = new UserNameable(name) { Point = this, NetId = cell };
+        }
+
         public GameObject gameObject
         {
             get
@@ -346,28 +336,23 @@ namespace MoveThisHere
                 return go;
             }
         }
+        internal GameObject RawGameObject => go;
         public static bool operator ==(HaulingPoint a, HaulingPoint b) =>
             ReferenceEquals(a, b) || (a is null && b.Destroyed) || (b is null && a.Destroyed);
         public static bool operator !=(HaulingPoint a, HaulingPoint b) => !(a == b);
         public override bool Equals(object obj) => ReferenceEquals(this, obj);
         public override int GetHashCode() => base.GetHashCode();
-
-        private UserNameable userNameable;
-        private TreeFilterable tree;
         public TreeFilterable Tree => tree ??= new TreeFilterable(this, Cell) { NetId = Cell };
-        internal FilterSync Filters;
-        public bool isSpawned = true;
-        public bool Removing;
-        public bool PendingHostSpawn;
-        public bool NetworkSpawnConfirmed;
-        public readonly DeconstructableHaulingPoint Removal = new();
-        public readonly Storage StorageData = new();
-        public readonly KSelectable Selectable = new();
-        public int Cell = cell;
-        public float Capacity = capacity;
-        public bool WillSelfDestruct;
-        public bool willSpill;
-        public bool allowManualPumpingStationFetching;
+        public bool Removing
+        {
+            get => removed;
+            set
+            {
+                if (value && HaulingPointIndex.Current != null)
+                    HaulingPointIndex.Current.Unregister(this);
+                removed = value;
+            }
+        }
         public float GetSliderValue(int index) => Capacity;
         public (float, bool, bool, bool) Settings =>
             (Capacity, WillSelfDestruct, willSpill, allowManualPumpingStationFetching);
@@ -376,7 +361,6 @@ namespace MoveThisHere
         {
             Reads++;
             if (Destroyed) throw new InvalidOperationException("Destroyed Unity object");
-            userNameable ??= new UserNameable(name) { Point = this, NetId = Cell };
             return (userNameable as T) ?? (Removal as T) ?? (StorageData as T) ?? (Selectable as T) ?? (Tree as T);
         }
 
@@ -388,6 +372,13 @@ namespace MoveThisHere
             if (Settings == next) return false;
             (Capacity, WillSelfDestruct, willSpill, allowManualPumpingStationFetching) = next;
             return true;
+        }
+
+        internal void ApplySyncedCapacity(float value)
+        {
+            value = Math.Clamp(value, 0f, 20000f);
+            if (value > 100f) value = (float)Math.Round((decimal)value);
+            Capacity = value;
         }
     }
 
@@ -421,7 +412,16 @@ namespace MoveThisHere.Multiplayer
             }
             Game.Instance = new Game();
             peers[id] = (Game.Instance, points);
-            foreach (var point in points) HaulingPointIndex.Current.Register(point);
+            foreach (var point in points)
+            {
+                if (HaulingPointIndex.Current.TryAt(point.Cell, out _))
+                {
+                    // A peer's array is the authoritative set of markers it holds.
+                    if (!HaulingPointIndex.Current.TryAt(point.Cell, out var existing) || existing != point)
+                        HaulingPointIndex.Current.Unregister(existing);
+                }
+                HaulingPointIndex.Current.RegisterIfFree(point);
+            }
         }
     }
 }

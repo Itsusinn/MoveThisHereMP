@@ -78,6 +78,15 @@ namespace MoveThisHere
                 return;
             }
 
+            // Since 2.6.0 there is one hauling point per cell: a second one is
+            // rejected here (the build preview already shows why).
+            if (MovePlacerConflict.HasHaulingPoint(cell))
+            {
+                __result = false;
+                fail_reason = UI.TOOLTIPS.HELP_BUILDLOCATION_OCCUPIED;
+                return;
+            }
+
             if (__result) return;
 
             // Only forgive "occupied"; keep other failure reasons

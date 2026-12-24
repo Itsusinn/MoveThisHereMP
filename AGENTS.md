@@ -101,16 +101,16 @@ Constraints that still bite, whatever path you use:
 - Target stays `netstandard2.1` with C# 9.0. Do not switch to net471/net48: `ONI_Together_API` is netstandard2.1 and a .NET Framework project cannot reference it. Avoid language or BCL features newer than that.
 - Single player must behave exactly like the original mod. Gate every multiplayer path on `MP.Present` / `MP.InSession` / `MP.IsHost` (see `Multiplayer/MP.cs`), and never let ONI Together being absent throw or spam the log.
 - Code that touches ONI Together types must survive API drift: resolve its internal types by name, wrap calls in try/catch, log a `[MoveThisHere/MP]` warning and fall back rather than crash. Read the real types in `Oxygen_Not_Included_Together/` before relying on a name or signature.
-- Multiplayer integration is wired up in `MoveThisHere_Patch.OnAllModsLoaded` (packet auto-registration plus `HaulingPointRenamePatch`, `HaulingPointFilterPatch`, `HaulingPointSliderPatch`, `UpstreamDeconstructPatch`, `UpstreamStoragePatch` and `StorageSync`). New dynamic patches belong there, not in static `[HarmonyPatch]` attributes against ONI Together types. ONI Together 0.9.1-alpha owns building placement through `BuildingLifecycleSyncer`; MoveThisHere keeps HaulingPoints out of that cell + layer lifecycle tracker and syncs marker spawns with `HaulingPointSpawnPacket`. Do not reintroduce the removed `BuildPacket` sender/receiver or `DeconstructCompletePacket` client patches.
+- Multiplayer integration is wired up in `MoveThisHere_Patch.OnAllModsLoaded` (packet auto-registration plus `HaulingPointSliderPatch`, `UpstreamStoragePatch` and `StorageSync`). New dynamic patches belong there, not in static `[HarmonyPatch]` attributes against ONI Together types. ONI Together 0.9.1-alpha owns building placement and lifecycle through `BuildingLifecycleSyncer`; since 2.6.0 there is one Hauling Point per cell, so markers stay in that cell + layer lifecycle tracker and renames, filters and capacity use ONI Together's native `UserNameableChangePacket`, `TreeFilterable` / `BuildingConfigPacket` and `ISingleSliderControl` packets. Do not reintroduce the removed `BuildPacket` sender/receiver, `DeconstructCompletePacket` client patches, custom spawn/rename/filter packets or the old lifecycle exclusion.
 - `OniMutiplayerPatch` targets only ONI Together 0.9.1-alpha (read from sibling `mod_info.yaml`, fallback assembly informational version) and shows a deferred modal warning dialog from `CompatibilityWarning.cs` when another version is loaded.
 - Never patch another mod's Harmony patch method: a detour installed on it did not run (confirmed against ONI Together's `BuildingComplete.OnCleanUp` prefix). Patch the vanilla method or the packet's `OnDispatched` instead, and state in the comment which upstream assumption the patch depends on; §7.4 below is the worked example.
 - `DeleteObject()` destroys through Unity's deferred `Destroy`, so `OnCleanUp` runs at the end of the frame. Never guard a removal with a flag scoped around the delete call; mark the object or announce the removal before deleting.
 - A runtime patch should log one `[MoveThisHere/MP] ... installed` line on success and a warning naming the missing target on failure. It must fall back to ONI Together's own behaviour, and the log line is what lets an in-game test prove the patch is live.
 - Packets are duck-typed classes with `Serialize` / `Deserialize` / `OnDispatched`, registered via `PacketRegistryAPI.AutoRegisterAll`. Changing a packet's fields or order breaks compatibility with peers running another build; keep the packet compatibility test passing and bump `version` in `MoveThisHere/ModAssets/mod_info.yaml` when the wire format changes.
 - Removal and settings are host-authoritative. Only the host calls `Storage.DropAll` and runs the `Sim1000ms` self-destruct in a session; clients send requests and apply the host's broadcast. Set `MP.Applying` while applying network values so change handlers do not echo them back.
-- Stored contents sync through `HaulingPointStoragePacket` (host-authoritative, cell + name): never rely on ONI Together's per-item `StorageItemPacket` for a marker, and never treat a client-local `Storage.Store` as authored — it is replaced by the host's snapshot. Adding or changing a packet field changes the wire format, so bump `version` in `mod_info.yaml` (this path is worked through in §7.3 and §3.9 below).
+- Stored contents sync through `HaulingPointStoragePacket` (host-authoritative, addressed by cell since 2.6.0): never rely on ONI Together's per-item `StorageItemPacket` or `StorageSyncer` for a marker, and never treat a client-local `Storage.Store` as authored — it is replaced by the host's snapshot. `HaulingPointStatePacket` since 2.6.0 carries only Auto-Drop / Auto-Spill / Auto-Bottle; capacity is the native slider path and filters/names are upstream packets. Adding or changing a packet field changes the wire format, so bump `version` in `mod_info.yaml` (this path is worked through in §7.3 and §3.9 below).
 - Branch on authority with `MP.Role` (`SessionRole.Solo` / `Host` / `Client`, see `Multiplayer/SessionRole.cs`) instead of re-deriving it from `InSession` / `IsHost`. Write a whole settings set through `HaulingPoint.ApplySettings` so the Auto-Bottle fetch filter stays consistent. The *State machines* table in README.md names every state machine and its owner; update it when you add or change one.
-- Hauling points on the same cell are addressed by cell + `UserNameable` name. Preserve that addressing and the duplicate-name rejection.
+- Since 2.6.0 there is one Hauling Point per cell: placement and runtime `HaulingPointIndex` reject a second marker on an occupied cell, and old stacked saves keep the first live entry while duplicates are rejected in `OnSpawn` (objects are not deleted automatically). Do not restore cell + name addressing or custom rename/filter hooks; those are ONI Together's native packets now. `OniMutiplayerPatch` remains a required dependency for clearing stale side-screen callbacks.
 - `Dev/DevHarness.cs` must stay invisible to players: no component, patch, polling or log line unless `MOVETHISHERE_TEST_DIR` was set before launch. Its commands must call the same game entry points the UI uses, never a shortcut that skips the code under test.
 - User-facing strings go in `STRINGS.cs`; add matching entries to `MoveThisHere/ModAssets/locales/en.po` and `zh.po`.
 - If you add or rename a file that the multiplayer tests link (`MoveThisHere/Multiplayer/*` or `MoveThisHere/Dev/HarnessCommand.cs`), update the `<Compile Include>` list in `tests/MoveThisHere.Multiplayer.Tests/MoveThisHere.Multiplayer.Tests.csproj`.
@@ -619,6 +619,22 @@ Linux (NixOS 26.11)，原生 ONI U60-766861-SCRPAN，ONI Together 0.9.1-alpha，
 **收尾**：停止全部测试进程，删除隔离 HOME、副本、临时游戏目录与临时探针；原 Linux profile 和原存档保持 `D4DF6880…`，无游戏残留进程。
 
 ---
+
+#### 3.18 方案 A+：每格唯一搬运点与 ONI Together 原生同步（2026-12-25，2.6.0 代码，未实机）
+
+环境：Linux 开发机，本机未安装 ONI 游戏本体；仅完成源码构建与自动测试，**未执行实机双端回归**。`Oxygen_Not_Included_Together/` 为只读参考（0.9.1-alpha 源码）。测试命令：
+
+```bash
+nix develop --command bash -c '
+  dotnet build MoveThisHere/MoveThisHere.csproj -c Release /p:GameManaged=$PWD/_tools/oni-ci-refs &&
+  dotnet build OniMutiplayerPatch/OniMutiplayerPatch.csproj -c Release /p:GameManaged=$PWD/_tools/oni-ci-refs &&
+  dotnet run --project tests/MoveThisHere.Tests/MoveThisHere.Tests.csproj -c Release -- $PWD/dist/MoveThisHere &&
+  dotnet run --project tests/MoveThisHere.Multiplayer.Tests/MoveThisHere.Multiplayer.Tests.csproj -c Release &&
+  dotnet run --project tests/OniMutiplayerPatch.Tests/OniMutiplayerPatch.Tests.csproj -c Release -- $PWD/dist/OniMutiplayerPatch
+'
+```
+
+结果：`MoveThisHere.Tests` 12 项通过；`MoveThisHere.Multiplayer.Tests` 29 项通过；`OniMutiplayerPatch.Tests` 全部通过（补丁门控与三侧屏旧回调清理不变）。`dist/MoveThisHere/mod_info.yaml` 版本 `2.6.0`。因无本机游戏安装，§3.17 的 Linux 实机环境（steam-run、原生 ONI、ONI Together Workshop/本地模组）本轮未复跑；README *2.6.0* 测试项保持未勾选，待在 Linux ONI 测试环境执行。
 
 ### 4. 手工兜底（脚本覆盖不到时）
 

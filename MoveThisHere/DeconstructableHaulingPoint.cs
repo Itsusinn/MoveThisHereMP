@@ -81,26 +81,25 @@ namespace MoveThisHere
         internal void HostDeconstructAndBroadcast()
         {
             int cell = Grid.PosToCell(base.gameObject);
-            HaulingPoint haulingPoint = GetComponent<HaulingPoint>();
-            string key = haulingPoint != null ? HaulingPointNet.NameOf(haulingPoint) : string.Empty;
-
-            // ONI Together's cell + layer deconstruct cannot address one of two
-            // stacked markers; UpstreamDeconstructPatch replaces it with cell + name
-            // on both ends, so this packet is the authoritative removal.
             var before = ItemSync.CaptureCell != null ? ItemSync.CaptureCell(cell) : null;
+            // Mark the marker as leaving before Unity's deferred Destroy can run
+            // OnCleanUp, so the lifecycle clean-up does not produce a second despawn.
+            var haulingPoint = GetComponent<HaulingPoint>();
+            if (MP.InSession && haulingPoint != null) haulingPoint.Removing = true;
+            if (MP.InSession && haulingPoint != null) HaulingPointIndex.Current?.Unregister(haulingPoint);
+
             LocalDeconstruct(dropContents: true);
 
             // ONI may merge a dropped stack with an existing one on a later frame.
             // Capture after a short delay so clients receive the host's real result
             // instead of a transient unmerged stack under a different NetId.
-            DeferDropBroadcast(cell, key, before);
+            DeferDropBroadcast(cell, before);
         }
 
         private sealed class PendingDrop
         {
             public int DueFrame;
             public int Cell;
-            public string Key;
             public List<HaulingPointStoragePacket.Item> Before;
             public List<HaulingPointStoragePacket.Item> LastAfter;
         }
@@ -108,13 +107,12 @@ namespace MoveThisHere
         private static readonly Queue<PendingDrop> pendingDrops = new Queue<PendingDrop>();
         private static DespawnDelayBehaviour delayBehaviour;
 
-        private static void DeferDropBroadcast(int cell, string key, List<HaulingPointStoragePacket.Item> before)
+        private static void DeferDropBroadcast(int cell, List<HaulingPointStoragePacket.Item> before)
         {
             pendingDrops.Enqueue(new PendingDrop
             {
                 DueFrame = Time.frameCount + 2,
                 Cell = cell,
-                Key = key,
                 Before = before,
             });
             if (delayBehaviour != null) return;
@@ -170,7 +168,7 @@ namespace MoveThisHere
                 // DropAll has put the real items on the cell; send only what it added or
                 // grew, so clients adopt the host's NetIds instead of their local copy.
                 var dropped = ItemDropSync.Diff(pending.Before, after);
-                HaulingPointNet.BroadcastDespawn(pending.Cell, pending.Key, dropped);
+                HaulingPointNet.BroadcastDespawn(pending.Cell, dropped);
             }
         }
 
@@ -190,7 +188,11 @@ namespace MoveThisHere
                 if (storage != null) storage.DropAll(spill, spill); //drop liquids and gasses based on setting
             }
 
-            if (MP.InSession && haulingPoint != null) haulingPoint.Removing = true;
+            if (MP.InSession && haulingPoint != null)
+            {
+                haulingPoint.Removing = true;
+                HaulingPointIndex.Current?.Unregister(haulingPoint);
+            }
             base.gameObject.DeleteObject(); //goodbye
         }
 

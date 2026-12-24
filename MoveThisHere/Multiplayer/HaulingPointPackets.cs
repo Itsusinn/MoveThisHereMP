@@ -6,96 +6,27 @@ using UnityEngine;
 
 namespace MoveThisHere.Multiplayer
 {
-	/// <summary>A null list asks for the saved filter. An empty list clears it.</summary>
-	public sealed class HaulingPointFilterPacket : IPacket
-	{
-		public int Cell;
-		public string Key = string.Empty;
-		public bool Request;
-		public List<string> Tags;
-
-		public void Serialize(BinaryWriter writer)
-		{
-			writer.Write(Cell);
-			writer.Write(Key ?? string.Empty);
-			writer.Write(Request);
-			writer.Write(Tags?.Count ?? -1);
-			if (Tags != null)
-				foreach (string tag in Tags) writer.Write(tag);
-		}
-
-		public void Deserialize(BinaryReader reader)
-		{
-			Cell = reader.ReadInt32();
-			Key = reader.ReadString();
-			Request = reader.ReadBoolean();
-			int count = reader.ReadInt32();
-			if (count < -1) throw new InvalidDataException("Invalid filter tag count");
-			Tags = count == -1 ? null : new List<string>();
-			for (int i = 0; i < count; i++) Tags.Add(reader.ReadString());
-		}
-
-		public void OnDispatched()
-		{
-			try { FilterSync.Apply(this); }
-			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] ApplyFilter failed: " + e); }
-		}
-	}
-
-	public sealed class HaulingPointRenamePacket : IPacket
-	{
-		public int Cell;
-		public string Key = string.Empty;
-		public string Name = string.Empty;
-		public bool Request;
-
-		public void Serialize(BinaryWriter writer)
-		{
-			writer.Write(Cell);
-			writer.Write(Key ?? string.Empty);
-			writer.Write(Name ?? string.Empty);
-			writer.Write(Request);
-		}
-
-		public void Deserialize(BinaryReader reader)
-		{
-			Cell = reader.ReadInt32();
-			Key = reader.ReadString();
-			Name = reader.ReadString();
-			Request = reader.ReadBoolean();
-		}
-
-		public void OnDispatched()
-		{
-			try { HaulingPointNet.ApplyRename(this); }
-			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] ApplyRename failed: " + e); }
-		}
-	}
-
 	[Flags]
 	public enum SettingsFields : byte
 	{
 		None = 0,
-		Capacity = 1,
 		SelfDestruct = 2,
 		Spill = 4,
 		AllowBottle = 8,
-		All = Capacity | SelfDestruct | Spill | AllowBottle
+		All = SelfDestruct | Spill | AllowBottle
 	}
 
 	/// <summary>
-	/// Building settings for one HaulingPoint (capacity slider + the three user
-	/// menu toggles). ONI Together's generic side-screen sync sees the slider as an
-	/// <c>ISingleSliderControl</c>, but not our user-menu toggles, and its slider hook
-	/// duplicates every edit; <see cref="HaulingPointSliderPatch"/> therefore
-	/// suppresses that path and this packet is the only writer for both.
+	/// Building settings for one HaulingPoint. Since 2.6.0 it carries only the
+	/// three user-menu toggles: capacity is synced by ONI Together's native
+	/// ISingleSliderControl slider path, names by UserNameableChangePacket and
+	/// filters by TreeFilterable/BuildingConfigPacket. ONI Together 0.9.1-alpha
+	/// has no handler for these toggles, so the mod keeps this host-authoritative
+	/// packet, addressed by cell (one hauling point per cell).
 	/// </summary>
 	public sealed class HaulingPointStatePacket : IPacket
 	{
 		public int Cell;
-		/// <summary>UserNameable name - several hauling points may share a cell.</summary>
-		public string Key = string.Empty;
-		public float Capacity;
 		public bool SelfDestruct;
 		public bool Spill;
 		public bool AllowBottle;
@@ -107,8 +38,6 @@ namespace MoveThisHere.Multiplayer
 		public void Serialize(BinaryWriter writer)
 		{
 			writer.Write(Cell);
-			writer.Write(Key ?? string.Empty);
-			writer.Write(Capacity);
 			writer.Write(SelfDestruct);
 			writer.Write(Spill);
 			writer.Write(AllowBottle);
@@ -119,8 +48,6 @@ namespace MoveThisHere.Multiplayer
 		public void Deserialize(BinaryReader reader)
 		{
 			Cell = reader.ReadInt32();
-			Key = reader.ReadString();
-			Capacity = reader.ReadSingle();
 			SelfDestruct = reader.ReadBoolean();
 			Spill = reader.ReadBoolean();
 			AllowBottle = reader.ReadBoolean();
@@ -136,60 +63,20 @@ namespace MoveThisHere.Multiplayer
 	}
 
 	/// <summary>
-	/// Host broadcast that a new hauling point exists. ONI Together 0.9.1-alpha
-	/// syncs buildings through OxySync building lifecycle keyed by cell + layer,
-	/// which cannot distinguish stacked markers sharing MovePlacer; MoveThisHere
-	/// keeps markers out of that lifecycle and broadcasts the host name and initial
-	/// settings itself.
-	/// </summary>
-	public sealed class HaulingPointSpawnPacket : IPacket
-	{
-		public int Cell;
-		public string Key = string.Empty;
-		public float Capacity;
-		public bool SelfDestruct;
-		public bool Spill;
-		public bool AllowBottle;
-
-		public void Serialize(BinaryWriter writer)
-		{
-			writer.Write(Cell);
-			writer.Write(Key ?? string.Empty);
-			writer.Write(Capacity);
-			writer.Write(SelfDestruct);
-			writer.Write(Spill);
-			writer.Write(AllowBottle);
-		}
-
-		public void Deserialize(BinaryReader reader)
-		{
-			Cell = reader.ReadInt32();
-			Key = reader.ReadString();
-			Capacity = reader.ReadSingle();
-			SelfDestruct = reader.ReadBoolean();
-			Spill = reader.ReadBoolean();
-			AllowBottle = reader.ReadBoolean();
-		}
-
-		public void OnDispatched()
-		{
-			try { HaulingPointNet.ApplySpawn(this); }
-			catch (Exception e) { Debug.LogWarning("[MoveThisHere/MP] ApplySpawn failed: " + e); }
-		}
-	}
-
-	/// <summary>
 	/// Removal of a HaulingPoint. Deconstructing a hauling point calls
 	/// DeleteObject() directly, bypassing the vanilla deconstruct pipeline, so
 	/// ONI Together never sees it.
 	///
 	/// Request = true  : client asking the host to do it (host authority).
 	/// Request = false : host telling everyone the building is gone.
+	///
+	/// Since 2.6.0 markers are unique per cell and tracked by ONI Together's
+	/// building lifecycle (cell + MovePlacer layer), so the packet is addressed by
+	/// cell only.
 	/// </summary>
 	public sealed class HaulingPointDespawnPacket : IPacket
 	{
 		public int Cell;
-		public string Key = string.Empty;
 		public ulong Sender;
 		public bool Request;
 		/// <summary>
@@ -202,7 +89,6 @@ namespace MoveThisHere.Multiplayer
 		public void Serialize(BinaryWriter writer)
 		{
 			writer.Write(Cell);
-			writer.Write(Key ?? string.Empty);
 			writer.Write(Sender);
 			writer.Write(Request);
 			writer.Write(Dropped != null ? Dropped.Count : 0);
@@ -213,7 +99,6 @@ namespace MoveThisHere.Multiplayer
 		public void Deserialize(BinaryReader reader)
 		{
 			Cell = reader.ReadInt32();
-			Key = reader.ReadString();
 			Sender = reader.ReadUInt64();
 			Request = reader.ReadBoolean();
 
@@ -235,7 +120,9 @@ namespace MoveThisHere.Multiplayer
 	/// ONI Together's own StorageItemPacket is not enough: it describes one item by
 	/// NetId and arrives before the item's spawn packet, so the receiver drops it
 	/// (AGENTS.md §7.3). This packet carries what the marker holds, so the receiver can
-	/// rebuild exactly that instead of guessing from delivery events.
+	/// rebuild exactly that instead of guessing from delivery events. ONI Together
+	/// 0.9.1-alpha does not install StorageSyncer on a hauling point, so the mod keeps
+	/// this path; it is addressed by cell (one marker per cell).
 	///
 	/// Request = true : client asking the host for the current contents (sent when a
 	///                  marker first appears on that client, and after a local store).
@@ -254,7 +141,6 @@ namespace MoveThisHere.Multiplayer
 		}
 
 		public int Cell;
-		public string Key = string.Empty;
 		public bool Request;
 		public ulong Sender;
 		public List<Item> Items = new List<Item>();
@@ -262,7 +148,6 @@ namespace MoveThisHere.Multiplayer
 		public void Serialize(BinaryWriter writer)
 		{
 			writer.Write(Cell);
-			writer.Write(Key ?? string.Empty);
 			writer.Write(Request);
 			writer.Write(Sender);
 			writer.Write(Items.Count);
@@ -272,7 +157,6 @@ namespace MoveThisHere.Multiplayer
 		public void Deserialize(BinaryReader reader)
 		{
 			Cell = reader.ReadInt32();
-			Key = reader.ReadString();
 			Request = reader.ReadBoolean();
 			Sender = reader.ReadUInt64();
 

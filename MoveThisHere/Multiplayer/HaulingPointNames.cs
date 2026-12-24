@@ -1,33 +1,53 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using UnityEngine;
 
 namespace MoveThisHere.Multiplayer
 {
+	/// <summary>
+	/// Name assignment for hauling points (one per cell since 2.6.0).
+	///
+	/// Renames themselves go through ONI Together's native UserNameable sync.
+	/// This helper only numbers a freshly spawned marker and rejects a duplicate
+	/// that an old save or a stale drag could put on an occupied cell.
+	/// </summary>
 	internal static class HaulingPointNames
 	{
-		internal static void AssignOnSpawn(HaulingPoint point, string localizedTitle, bool loadedFromSave)
+		/// <summary>
+		/// Called from HaulingPoint.OnSpawn. Returns false when the marker is a
+		/// duplicate on an occupied cell and must be rejected (OnSpawn destroys it).
+		/// </summary>
+		internal static bool AssignOnSpawn(HaulingPoint point, string localizedTitle, bool loadedFromSave)
 		{
+			int cell = Grid.PosToCell(point);
+			var index = HaulingPointIndex.Current;
+			if (index != null && !index.RegisterIfFree(point))
+				return false;
+
 			var named = point.GetComponent<UserNameable>();
-			if (named == null) return;
+			if (named == null) return true;
 
 			bool solo = MP.Role == SessionRole.Solo;
 			if (string.IsNullOrEmpty(named.savedName) ||
-				(solo && !loadedFromSave && named.savedName == localizedTitle))
+				(!loadedFromSave && named.savedName == localizedTitle))
 			{
-				int cell = Grid.PosToCell(point);
-				var names = new HashSet<string>(StringComparer.Ordinal);
-				foreach (var other in HaulingPointIndex.At(cell))
-				{
-					if (other == point) continue;
-					names.Add(HaulingPointNet.NameOf(other));
-				}
-
-				string name = solo ? SoloName(localizedTitle, names) : SessionName(names);
-				HaulingPointRenamePatch.SetLocalName(named, name);
+				// The duplicate cleared the cell, so the name pool is empty here.
+				string name = solo ? SoloName(localizedTitle, Empty) : SessionName(Empty);
+				SetLocalName(named, name);
 			}
 
-			if (!solo) HaulingPointNet.ResetAddress(point);
+			return true;
+		}
+
+		private static readonly HashSet<string> Empty = new(StringComparer.Ordinal);
+
+		private static void SetLocalName(UserNameable named, string name)
+		{
+			bool wasApplying = MP.Applying;
+			MP.Applying = true;
+			try { named.SetName(name); }
+			finally { MP.Applying = wasApplying; }
 		}
 
 		// The prefab ID is invariant. Treat every existing name as opaque,
@@ -41,6 +61,8 @@ namespace MoveThisHere.Multiplayer
 			}
 		}
 
+		// Single player keeps the original localized numbering (max + 1) that the
+		// original mod saved into `savedName` on every spawn.
 		private static string SoloName(string title, HashSet<string> names)
 		{
 			int maxIndex = 0;

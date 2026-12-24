@@ -7,88 +7,60 @@ Run("Mod package", () => CheckPackage(modFolder));
 Run("Workshop descriptions", () => CheckWorkshopDescriptions(modFolder));
 
 // Fixed payloads check compatibility even if the writer and reader change together.
-Run("State packet with a Unicode name", () => CheckPacket(
+// 2.6.0 slimmed the packets: one marker per cell means no Key field, and capacity
+// is synced by ONI Together's native slider packet instead of this state packet.
+Run("State packet carries the three toggles", () => CheckPacket(
     new HaulingPointStatePacket
     {
-        Cell = 0x01020304, Key = "点#2", Capacity = 3.5f,
+        Cell = 0x01020304,
         SelfDestruct = true, Spill = false, AllowBottle = false, Sender = 0x1122334455667788,
-        Fields = SettingsFields.Capacity | SettingsFields.SelfDestruct,
+        Fields = SettingsFields.SelfDestruct | SettingsFields.AllowBottle,
     },
-    "04 03 02 01 05 E7 82 B9 23 32 00 00 60 40 01 00 00 88 77 66 55 44 33 22 11 03",
-    packet => (packet.Cell, packet.Key, packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
+    "04 03 02 01 01 00 00 88 77 66 55 44 33 22 11 0A",
+    packet => (packet.Cell, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
 
-Run("State proposal with only the capacity edited", () => CheckPacket(
-    new HaulingPointStatePacket { Capacity = 100f, Fields = SettingsFields.Capacity },
-    "00 00 00 00 00 00 00 C8 42 00 00 00 00 00 00 00 00 00 00 00 01",
-    packet => (packet.Capacity, packet.Fields)));
-
-Run("State packet with an unnamed point and zero capacity", () => CheckPacket(
-    new HaulingPointStatePacket { Cell = 1, Key = null, Spill = true, Fields = SettingsFields.Spill },
-    "01 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 04",
-    packet => (packet.Cell, packet.Key ?? "", packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
+Run("State proposal with only the spill edited", () => CheckPacket(
+    new HaulingPointStatePacket { Cell = 7, Spill = true, Fields = SettingsFields.Spill },
+    "07 00 00 00 00 01 00 00 00 00 00 00 00 00 00 04",
+    packet => (packet.Cell, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
 
 Run("State packet with bottle delivery enabled", () => CheckPacket(
-    new HaulingPointStatePacket { Capacity = 20000f, AllowBottle = true, Fields = SettingsFields.All },
-    "00 00 00 00 00 00 40 9C 46 00 00 01 00 00 00 00 00 00 00 00 0F",
-    packet => (packet.Cell, packet.Key, packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
-
-Run("Spawn broadcast carries the host name and initial settings", () => CheckPacket(
-    new HaulingPointSpawnPacket { Cell = 7, Key = "A", Capacity = 123.5f, SelfDestruct = true, Spill = false, AllowBottle = true },
-    "07 00 00 00 01 41 00 00 F7 42 01 00 01",
-    packet => (packet.Cell, packet.Key, packet.Capacity, packet.SelfDestruct, packet.Spill, packet.AllowBottle)));
+    new HaulingPointStatePacket { AllowBottle = true, Fields = SettingsFields.All },
+    "00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 0E",
+    packet => (packet.Cell, packet.SelfDestruct, packet.Spill, packet.AllowBottle, packet.Sender, packet.Fields)));
 
 Run("Despawn request", () => CheckPacket(
-    new HaulingPointDespawnPacket { Cell = 2, Key = "#2", Sender = 0x1020304050607080, Request = true },
-    "02 00 00 00 02 23 32 80 70 60 50 40 30 20 10 01 00 00 00 00",
-    packet => (packet.Cell, packet.Key, packet.Sender, packet.Request, packet.Dropped.Count)));
+    new HaulingPointDespawnPacket { Cell = 2, Sender = 0x1020304050607080, Request = true },
+    "02 00 00 00 80 70 60 50 40 30 20 10 01 00 00 00 00",
+    packet => (packet.Cell, packet.Sender, packet.Request, packet.Dropped.Count)));
 
-Run("Despawn broadcast with an unnamed point", () => CheckPacket(
-    new HaulingPointDespawnPacket { Cell = 3, Key = null, Sender = 1 },
-    "03 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00",
-    packet => (packet.Cell, packet.Key ?? "", packet.Sender, packet.Request, packet.Dropped.Count)));
+Run("Despawn broadcast with no drops", () => CheckPacket(
+    new HaulingPointDespawnPacket { Cell = 3, Sender = 1 },
+    "03 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00",
+    packet => (packet.Cell, packet.Sender, packet.Request, packet.Dropped.Count)));
 
 Run("Despawn broadcast carries the host's drops", () => CheckPacket(
     new HaulingPointDespawnPacket
     {
-        Cell = 4, Key = "A", Sender = 1,
+        Cell = 4, Sender = 1,
         Dropped = { new HaulingPointStoragePacket.Item { Prefab = "SandStone", Mass = 2.5f, Temperature = 300f, NetId = 9 } },
     },
-    "04 00 00 00 01 41 01 00 00 00 00 00 00 00 00 01 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 00 00 20 40 00 00 96 43 09 00 00 00",
-    packet => (packet.Cell, packet.Key ?? "", packet.Sender, packet.Request, DescribeDropped(packet))));
-
-Run("Rename request carries both names", () => CheckPacket(
-    new HaulingPointRenamePacket { Cell = 6, Key = "#2", Name = "Box", Request = true },
-    "06 00 00 00 02 23 32 03 42 6F 78 01",
-    packet => (packet.Cell, packet.Key, packet.Name, packet.Request)));
-
-Run("Filter query is distinct from a clear request", () => CheckPacket(
-    new HaulingPointFilterPacket { Cell = 7, Key = "A", Request = true },
-    "07 00 00 00 01 41 01 FF FF FF FF",
-    packet => (packet.Cell, packet.Key, packet.Request, packet.Tags?.Count)));
-
-Run("Filter clear request", () => CheckPacket(
-    new HaulingPointFilterPacket { Cell = 7, Key = "A", Request = true, Tags = [] },
-    "07 00 00 00 01 41 01 00 00 00 00",
-    packet => (packet.Cell, packet.Key, packet.Request, packet.Tags?.Count)));
-
-Run("Filter broadcast with two materials", () => CheckPacket(
-    new HaulingPointFilterPacket { Cell = 7, Key = "点", Tags = ["SandStone", "Water"] },
-    "07 00 00 00 03 E7 82 B9 00 02 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 05 57 61 74 65 72",
-    packet => (packet.Cell, packet.Key, packet.Request, string.Join(",", packet.Tags))));
+    "04 00 00 00 01 00 00 00 00 00 00 00 00 01 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 00 00 20 40 00 00 96 43 09 00 00 00",
+    packet => (packet.Cell, packet.Sender, packet.Request, DescribeDropped(packet))));
 
 Run("Storage broadcast carries prefab, mass, temperature and NetId", () => CheckPacket(
     new HaulingPointStoragePacket
     {
-        Cell = 7, Key = "A", Sender = 5,
+        Cell = 7, Sender = 5,
         Items = { new HaulingPointStoragePacket.Item { Prefab = "SandStone", Mass = 2.5f, Temperature = 300f, NetId = 9 } },
     },
-    "07 00 00 00 01 41 00 05 00 00 00 00 00 00 00 01 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 00 00 20 40 00 00 96 43 09 00 00 00",
-    packet => (packet.Cell, packet.Key ?? "", packet.Request, packet.Sender, DescribeItems(packet))));
+    "07 00 00 00 00 05 00 00 00 00 00 00 00 01 00 00 00 09 53 61 6E 64 53 74 6F 6E 65 00 00 20 40 00 00 96 43 09 00 00 00",
+    packet => (packet.Cell, packet.Request, packet.Sender, DescribeItems(packet))));
 
 Run("Storage request has no items", () => CheckPacket(
-    new HaulingPointStoragePacket { Cell = 2, Key = null, Request = true },
-    "02 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00",
-    packet => (packet.Cell, packet.Key ?? "", packet.Request, packet.Sender, DescribeItems(packet))));
+    new HaulingPointStoragePacket { Cell = 2, Request = true },
+    "02 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00",
+    packet => (packet.Cell, packet.Request, packet.Sender, DescribeItems(packet))));
 
 static void Run(string name, Action test)
 {

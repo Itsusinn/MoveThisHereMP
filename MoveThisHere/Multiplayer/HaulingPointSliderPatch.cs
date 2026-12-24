@@ -5,23 +5,17 @@ using UnityEngine;
 namespace MoveThisHere.Multiplayer
 {
 	/// <summary>
-	/// ONI Together also mirrors the capacity slider through its generic
-	/// SingleSliderSideScreen hook: releasing the slider sends a BuildingConfigPacket
-	/// ("Slider") which SliderControlHandler applies by calling
-	/// ISingleSliderControl.SetSliderValue. HaulingPointStatePacket already carries
-	/// capacity, so that path is a second writer for the same field - and a broken one:
-	/// the hook is re-installed on every SetTarget without removing the previous
-	/// delegate (UnityEvent.Remove compares the closure object), so one release sends
-	/// one packet per target the shared slider ever showed (2, then 20 in the log),
-	/// and stale hooks whose marker was already removed log
-	/// "Target is null on SliderPatch->ShouldRoundValue". A stale hook also sends the
-	/// current slider value for its old target, which can write another marker's
-	/// capacity.
+	/// Keeps ONI Together 0.9.1-alpha's native capacity slider sync working for the
+	/// hauling point while preventing a stale shared-slider callback from writing a
+	/// removed marker.
 	///
-	/// HaulingPointStatePacket stays the single, host-authoritative writer; only the
-	/// generic send for hauling points is suppressed. Every other building keeps ONI
-	/// Together's behaviour. The target is resolved by name, so a renamed hook only
-	/// logs a warning and falls back to the duplicate path.
+	/// ONI Together's SingleSliderSideScreen postfix re-adds its release callback on
+	/// every SetTarget without removing the previous one (OniMutiplayerPatch clears
+	/// those on rebind). When a marker is removed, a later release of the shared
+	/// slider still fires for the old target name. This prefix only drops a release
+	/// whose target is a hauling point that is already leaving or has no valid
+	/// cell; live markers and every other building keep ONI Together's native send.
+	/// The native send is the only capacity writer since 2.6.0.
 	/// </summary>
 	internal static class HaulingPointSliderPatch
 	{
@@ -38,26 +32,30 @@ namespace MoveThisHere.Multiplayer
 					: AccessTools.Method(patchType, "Send", new[] { typeof(GameObject), typeof(float), typeof(int) });
 				if (send == null)
 				{
-					Debug.LogWarning("[MoveThisHere/MP] ONI Together's slider send not found - leaving the generic capacity sync enabled");
+					Debug.LogWarning("[MoveThisHere/MP] ONI Together's slider send not found - falling back to native capacity sync");
 					return;
 				}
 
 				harmony.Patch(send, prefix: new HarmonyMethod(typeof(HaulingPointSliderPatch), nameof(Prefix)));
-				Debug.Log("[MoveThisHere/MP] generic slider sync suppressed for hauling points");
+				Debug.Log("[MoveThisHere/MP] stale slider releases for removed hauling points suppressed");
 			}
 			catch (Exception e)
 			{
-				Debug.LogWarning("[MoveThisHere/MP] could not suppress the generic slider sync: " + e);
+				Debug.LogWarning("[MoveThisHere/MP] could not suppress stale slider releases: " + e);
 			}
 		}
 
 		/// <summary>
-		/// False for hauling points (our state packet covers them), true for every
-		/// other building.
+		/// False only for a hauling point that is leaving or no longer has a valid
+		/// cell. Live markers and all other buildings keep ONI Together's send.
 		/// </summary>
 		public static bool Prefix(GameObject __0)
 		{
-			return __0 == null || __0.GetComponent<HaulingPoint>() == null;
+			if (__0 == null) return true;
+			var point = __0.GetComponent<HaulingPoint>();
+			if (point == null) return true;
+			if (point.Removing) return false;
+			return Grid.IsValidCell(Grid.PosToCell(point));
 		}
 	}
 }

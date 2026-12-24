@@ -63,16 +63,7 @@ namespace MoveThisHere
         {
             if (value != userMaxCapacity) //setslidervalue runs each time slider appears AND if changed - check if actually changed to avoid unncessary job interruptions
             {
-                if (value > 100f)
-                {
-                    value = (float)Math.Round((decimal)value);
-                    //will round off decimals above 100kg to avoid weird 5g bits when slider is moved instead of typed number
-                    //if you really want 200.15kg, use two hauling points
-                }
-                storage.capacityKg = value;
-                userMaxCapacity = value; //set both local and Storage variable, local variable gets kept on save/load
-                filteredStorage.FilterChanged();
-                pendingState.Capture(this, SettingsFields.Capacity);
+                ApplySyncedCapacity(value);
             }
         }
         public int SliderDecimalPlaces(int index)
@@ -126,7 +117,17 @@ namespace MoveThisHere
         protected override void OnSpawn()
         {
             base.OnSpawn();
-            HaulingPointIndex.Current?.Register(this);
+
+            // One hauling point per cell. An old save may still contain several
+            // stacked markers from 2.5.x (or a stale drag could race with a
+            // placed one); keep the first live entry and reject the duplicates
+            // without deleting objects that already belong to the player.
+            if (!HaulingPointNames.AssignOnSpawn(this, BaseName, loadedFromSave))
+            {
+                Removing = true;
+                if (MP.InSession) Debug.Log("[MoveThisHere/MP] rejected duplicate hauling point on cell " + Grid.PosToCell(this));
+                return;
+            }
 
             if (userMaxCapacity >= totalMaxCapacity)
             {
@@ -137,20 +138,6 @@ namespace MoveThisHere
 
             RefreshForbiddenTags();
             filteredStorage.FilterChanged();
-
-            HaulingPointNames.AssignOnSpawn(this, BaseName, loadedFromSave);
-
-            if (MP.Role == SessionRole.Host)
-            {
-                if (!loadedFromSave) HaulingPointNet.BroadcastSpawn(this);
-            }
-            else if (HaulingPointNet.ShouldWaitForHostSpawn(loadedFromSave, NetworkSpawnConfirmed))
-            {
-                // ONI Together will ask the host to build this marker; keep the
-                // local copy pending until HaulingPointSpawnPacket confirms it.
-                PendingHostSpawn = true;
-            }
-            NetworkSpawnConfirmed = false;
         }
 
         private static readonly string BaseName = UI.StripLinkFormatting(STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.NAME);
@@ -163,24 +150,10 @@ namespace MoveThisHere
         private void OnDeserialized()
         {
             loadedFromSave = true;
-            // SaveLoadRoot.Load places and activates every saved object before
-            // Start calls Spawn. Reserve siblings' names regardless of spawn order.
-            HaulingPointIndex.Current?.Register(this);
         }
 
         // DeleteObject defers destruction until the end of the frame.
         internal bool Removing { get; set; }
-
-        // True only on the client-side copy created by the author's click before
-        // the host's HaulingPointSpawnPacket confirms/rekeys it.
-        [NonSerialized]
-        internal bool PendingHostSpawn;
-
-        // BuildingDef.Build can defer OnSpawn until after ApplySpawn returns and
-        // MP.Applying has been reset. Mark network-created copies so their later
-        // OnSpawn does not turn them into a pending local placement.
-        [NonSerialized]
-        internal bool NetworkSpawnConfirmed;
 
         // internal, not private: Dev/DevHarness.cs presses the same user-menu
         // buttons a player clicks, so scripted tests exercise the real handler.
@@ -190,17 +163,17 @@ namespace MoveThisHere
 
             RefreshForbiddenTags();
             filteredStorage.FilterChanged();
-            pendingState.Capture(this, SettingsFields.AllowBottle);
+            if (MP.InSession && !MP.Applying) pendingState.Capture(this, SettingsFields.AllowBottle);
         }
         internal void OnChangeWillSpill()
         {
             willSpill = !willSpill;
-            pendingState.Capture(this, SettingsFields.Spill);
+            if (MP.InSession && !MP.Applying) pendingState.Capture(this, SettingsFields.Spill);
         }
         internal void ToggleWillSelfDestruct()
         {
             willSelfDestruct = !willSelfDestruct;
-            pendingState.Capture(this, SettingsFields.SelfDestruct);
+            if (MP.InSession && !MP.Applying) pendingState.Capture(this, SettingsFields.SelfDestruct);
         }
 
         protected override void OnCleanUp()
@@ -213,18 +186,25 @@ namespace MoveThisHere
 
         private HaulingPointNet.PendingState pendingState;
 
-        [NonSerialized]
-        internal FilterSync Filters;
-
         private void Update()
         {
             pendingState.Flush(this);
-            Filters.Flush(this);
         }
 
         /// <summary>Read access for multiplayer and the dev harness.</summary>
         internal bool WillSelfDestruct => willSelfDestruct;
 
+        /// <summary>
+        /// Applies the upstream-synced capacity. ONI Together's Slider handler and
+        /// the host's single-slider path both call SetSliderValue, so this writes the
+        /// whole settings set through ApplySettings (Auto-Bottle stays consistent).
+        /// </summary>
+        internal void ApplySyncedCapacity(float capacity)
+        {
+            ApplySettings(capacity, willSelfDestruct, willSpill, allowManualPumpingStationFetching);
+        }
+
+        /// <summary>Applies the upstream-synced settings set (copy settings or a state packet).</summary>
         internal bool ApplyNetworkState(float capacity, bool selfDestruct, bool spill, bool allowBottle)
         {
             capacity = ClampCapacity(capacity);
@@ -263,6 +243,7 @@ namespace MoveThisHere
         private void ApplySettings(float capacity, bool selfDestruct, bool spill, bool allowBottle)
         {
             capacity = ClampCapacity(capacity);
+            if (capacity > 100f) capacity = (float)Math.Round((decimal)capacity);
             userMaxCapacity = capacity;
             storage.capacityKg = capacity;
             willSelfDestruct = selfDestruct;
@@ -276,20 +257,28 @@ namespace MoveThisHere
 
         private void OnCopySettings(object data)
         {
-            GameObject gameObject = (GameObject)data;
-            if (!(gameObject == null))
-            {
-                HaulingPoint component = gameObject.GetComponent<HaulingPoint>();
-                if (!(component == null))
-                {
-                    //this is copying settings TO the local variables from clipboard component
-                    ApplySettings(component.userMaxCapacity, component.willSelfDestruct,
-                        component.willSpill, component.allowManualPumpingStationFetching);
-                    pendingState.Capture(this, SettingsFields.All);
+            // The copy-settings tool passes the source GameObject; vanilla copy also
+            // forwards the same event through CopyBuildingSettings. The source carries
+            // the four settings, so a copy applies the whole set and queues the three
+            // toggles for the host/other clients (capacity also follows the native
+            // slider path when set through ApplySettings).
+            GameObject source = ResolveCopySource(data);
+            if (source == null) return;
+            HaulingPoint component = source.GetComponent<HaulingPoint>();
+            if (component == null || component == this) return;
 
-                }
-            }
-		}
+            ApplySettings(component.userMaxCapacity, component.willSelfDestruct,
+                component.willSpill, component.allowManualPumpingStationFetching);
+            if (MP.InSession && !MP.Applying) pendingState.Capture(this, SettingsFields.All);
+        }
+
+        private static GameObject ResolveCopySource(object data)
+        {
+            if (data is GameObject go) return go;
+            if (data is Component component) return component.gameObject;
+            return null;
+        }
+
 		public static JObject Blueprints_GetData(GameObject source)
 		{
 			if (source.TryGetComponent<HaulingPoint>(out var behavior))
@@ -320,9 +309,9 @@ namespace MoveThisHere
                 bool allowManualPumpingStationFetching = token_allowManualPumpingStationFetching.Value<bool>();
 				
 				targetHaulingPoint.ApplySettings(userMaxCapacity, willSelfDestruct, willSpill, allowManualPumpingStationFetching);
-				// Deliberately not sent to the network: Blueprints may run this on several peers,
-				// before stacked markers have matching names, so a cell + name packet could
-				// overwrite the wrong marker. See README, Known limitations.
+				// Deliberately local: Blueprints runs on each peer that applies the blueprint.
+				// The marker is unique per cell and NetId, but a blueprint is a local UI action;
+				// copy settings (upstream tool sync) is the multiplayer path.
 			}
 		}
 

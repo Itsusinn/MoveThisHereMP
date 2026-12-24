@@ -1,6 +1,5 @@
 using HarmonyLib;
 using MoveThisHere.Multiplayer;
-using System.Linq;
 
 namespace MoveThisHere
 {
@@ -16,15 +15,16 @@ namespace MoveThisHere
             return placer != null && placer.GetComponent<CancellableMove>() != null;
         }
 
-        private static bool HasHaulingPoint(int cell)
+        internal static bool HasHaulingPoint(int cell)
         {
             if (!Grid.IsValidCell(cell)) return false;
 
             // The slot is authoritative even before OnSpawn and until deferred
-            // destruction. Clearing it can also leave a stacked sibling alive.
+            // destruction. Since 2.6.0 there is at most one marker per cell, but
+            // the index check also covers a late deserialized duplicate.
             var placer = Grid.Objects[cell, (int)ObjectLayer.MovePlacer];
             return (placer != null && placer.GetComponent<HaulingPoint>() != null)
-                || HaulingPointIndex.At(cell).Any();
+                || HaulingPointIndex.Current?.TryAt(cell, out _) == true;
         }
 
         // The vanilla tool uses this for both the preview and the click.
