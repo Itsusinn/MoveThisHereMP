@@ -140,7 +140,7 @@ namespace MoveThisHere.Dev
                          + "rename <cell> <name> <new> | remove <cell> <name> | "
                          + "fill <cell> <name> <element|prefab> <kg> | select <cell> <name> | "
                          + "filter <cell> <name> [add|remove <tag>|clear] | "
-                         + "tags <cell> <name> | copy <srcCell> <srcName> <dstCell> <dstName> | log <text>";
+                         + "slider <cell> <name> | tags <cell> <name> | copy <srcCell> <srcName> <dstCell> <dstName> | log <text>";
 
                 case "status":
                 {
@@ -213,8 +213,36 @@ namespace MoveThisHere.Dev
                     float value = FloatArg(command.Arguments, 2);
                     float clamped = Mathf.Clamp(value, 0f, point.totalMaxCapacity);
 
-                    // Same entry point as dragging or typing in the slider.
+                    // The same two things a KSlider release does: the vanilla
+                    // SliderSet callback calls SetSliderValue locally, and ONI
+                    // Together's release hook sends the BuildingConfigPacket
+                    // through SideScreenSyncHelper.SyncSliderChange to the other
+                    // peer (the host also relays it to remaining clients).
                     point.SetSliderValue(clamped, 0);
+                    if (MP.InSession)
+                    {
+                        var helper = AccessTools.TypeByName(
+                            "ONI_Together.Patches.World.SideScreen.SideScreenSyncHelper");
+                        var sync = helper == null ? null : AccessTools.Method(helper, "SyncSliderChange",
+                            new[] { typeof(Component), typeof(float), typeof(int) });
+                        if (sync == null) return "ONI Together SyncSliderChange not found";
+                        try { sync.Invoke(null, new object[] { point, clamped, 0 }); }
+                        catch (TargetInvocationException e) { return "slider sync failed: " + (e.InnerException ?? e); }
+                    }
+
+                    var screen = FindHaulingPointSliderScreen(point);
+                    if (screen != null && screen.sliderSets.Count > 0)
+                    {
+                        var set = screen.sliderSets[0];
+                        var slider = Traverse.Create(set).Field("valueSlider").GetValue();
+                        var input = Traverse.Create(set).Field("numberInput").GetValue();
+                        if (slider != null) Traverse.Create(slider).Property("value").SetValue(clamped);
+                        if (input != null)
+                        {
+                            Traverse.Create(input).Method("SetDisplayValue", new[] { typeof(string) })
+                                .GetValue(clamped.ToString(CultureInfo.InvariantCulture));
+                        }
+                    }
                     return string.Format(CultureInfo.InvariantCulture, "cap={0:F3}", point.GetSliderValue(0));
                 }
 
@@ -372,6 +400,24 @@ namespace MoveThisHere.Dev
                     return "no active hauling point slider";
                 }
 
+                case "slider":
+                {
+                    if (!InGame()) return "not in game";
+                    int cell = CellArg(command.Arguments, 0);
+                    var point = RequirePoint(cell, Arg(command.Arguments, 1));
+                    var screen = FindHaulingPointSliderScreen(point);
+                    if (screen == null) return "no active hauling point slider";
+                    var set = screen.sliderSets[0];
+                    var slider = Traverse.Create(set).Field("valueSlider").GetValue();
+                    var input = Traverse.Create(set).Field("numberInput").GetValue();
+                    float sliderValue = 0f, inputValue = 0f;
+                    if (slider != null) sliderValue = Traverse.Create(slider).Property("value").GetValue<float>();
+                    if (input != null) inputValue = Traverse.Create(input).Property("currentValue").GetValue<float>();
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "target={0} slider={1:F3} input={2:F3} model={3:F3}",
+                        HaulingPointNet.NameOf(point), sliderValue, inputValue, point.GetSliderValue(0));
+                }
+
                 case "vname":
                 {
                     if (!InGame()) return "not in game";
@@ -460,6 +506,17 @@ namespace MoveThisHere.Dev
                 default:
                     return "unknown command (try 'hp help')";
             }
+        }
+
+        private static SingleSliderSideScreen FindHaulingPointSliderScreen(HaulingPoint point)
+        {
+            foreach (var screen in UnityEngine.Object.FindObjectsOfType<SingleSliderSideScreen>())
+            {
+                if (!screen.isActiveAndEnabled || screen.sliderSets.Count == 0) continue;
+                if (Traverse.Create(screen).Field("target").GetValue() is HaulingPoint target && target == point)
+                    return screen;
+            }
+            return null;
         }
 
         private static string Build(int cell, bool keepDragCell)

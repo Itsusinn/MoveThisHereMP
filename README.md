@@ -149,7 +149,8 @@ Harness commands (results are one line per command, so they can be asserted on):
 | `hp vname <cell> [new]` | reads or sets the name of a regular building on the Building layer |
 | `hp vfilter <cell> [add\|remove <tag>\|clear]` | reads or edits a regular building's material filter |
 | `hp panel` | reads the active hauling point slider and numeric input directly from the side screen |
-| `hp cap <cell> <name\|-> <kg>` | sets the capacity slider to an exact value |
+| `hp slider <cell> <name>` | reads the active side screen slider value, input value and model capacity for one marker |
+| `hp cap <cell> <name\|-> <kg>` | applies the capacity slider value locally (`SetSliderValue`) and sends the same native `SideScreenSyncHelper.SyncSliderChange` packet a real slider release sends |
 | `hp toggle <cell> <name\|-> bottle\|drop\|spill <0\|1>` | presses the matching user-menu button |
 | `hp rename <cell> <name> <new>` | renames through `UserNameable.SetName` (a client asks the host) |
 | `hp remove <cell> <name>` | clicks Remove (a client asks the host; the host drops and broadcasts) |
@@ -334,17 +335,17 @@ Each state machine has one owner; change it there rather than re-deriving its st
 
 ### In-game test plan
 
-Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below cover one Chinese host and one English client unless stated otherwise. Earlier checks apply to the builds tested on their dates. The 0.9.1-alpha migration removes the old BuildPacket and DeconstructCompletePacket workarounds; the migration placement, removal, contents, drop, settings, filter and side-screen paths were regression-tested on 2026-12-25 (AGENTS.md §3.17). Settings described below that no longer exist for 2.6.0 (stacked markers, custom rename/filter packets) are kept only as history.
+Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below cover one Chinese host and one English client unless stated otherwise. Earlier checks apply to the builds tested on their dates. The 0.9.1-alpha migration removes the old BuildPacket and DeconstructCompletePacket workarounds; the migration placement, removal, contents, drop, settings, filter and side-screen paths were regression-tested on 2026-12-25 (AGENTS.md §3.17). The 2.6.0 one-marker-per-cell and native-sync paths were run in game on 2026-12-25 (AGENTS.md §3.18). Settings described below that no longer exist for 2.6.0 (stacked markers, custom rename/filter packets) are kept only as history.
 
-#### 2.6.0 — one marker per cell and native sync (not yet run in game)
+#### 2.6.0 — one marker per cell and native sync (2026-12-25, Linux two-instance LAN)
 
-- [ ] Reject a second Hauling Point on the same cell from both host and client; allow placement on a cell already holding another building, in mid-air, and reject solid cells. Check `hp build` reports invalid/occupied.
-- [ ] Load a save containing stacked markers: the first stays, duplicates are rejected without crashes; remove duplicates manually.
-- [ ] Place, rename (`UserNameableChangePacket`), filter (`TreeFilterable` / `BuildingConfigPacket`), change capacity (native slider) and copy settings from both peers; verify on host and client.
-- [ ] Toggle Auto-Bottle / Auto-Drop / Auto-Spill from either peer and observe `HaulingPointStatePacket` broadcasts (the only remaining settings packet).
-- [ ] Verify live contents (`HaulingPointStoragePacket`), client-local fills reverting to the host, and removal/drop NetId adoption; verify a dropped stack merging with ground items leaves one stack on both peers.
-- [ ] Verify the single-slider side screen does not send stale values after a marker is removed (HaulingPointSliderPatch) and OniMutiplayerPatch still clears old callbacks on rebind.
-- [ ] With ONI Together disabled, verify localized numbering, single-marker placement, rename, capacity, toggles, filters, copy, fill and removal with no `[MoveThisHere/MP]` log lines.
+- [x] Reject a second Hauling Point on the same cell from both host and client; allow placement on a cell already holding another building, in mid-air, and reject solid cells. Check `hp build` reports invalid/occupied. (2026-12-25, Linux LAN `hp build`/`hp list`, AGENTS.md §3.18.)
+- [ ] Load a save containing stacked markers: the first stays, duplicates are rejected without crashes; remove duplicates manually. (Reload after 2.6.0 verified the single-marker save; an old stacked save was not available in this environment.)
+- [x] Place, rename (`UserNameableChangePacket`), filter (`TreeFilterable` / `BuildingConfigPacket`), change capacity (native slider) and copy settings from both peers; verify on host and client. (2026-12-25, `hp build`/`hp rename`/`hp filter`/`hp cap`/`hp copy` and `hp list` on both peers, AGENTS.md §3.18.)
+- [x] Toggle Auto-Bottle / Auto-Drop / Auto-Spill from either peer and observe `HaulingPointStatePacket` broadcasts (the only remaining settings packet). (2026-12-25, `hp toggle`, `hp cap` auto-drop, `hp remove` auto-spill and `hp tags`, AGENTS.md §3.18.)
+- [x] Verify live contents (`HaulingPointStoragePacket`), client-local fills reverting to the host, and removal/drop NetId adoption; verify a dropped stack merging with ground items leaves one stack on both peers. (2026-12-25, `hp fill`/`hp remove`/`items`, AGENTS.md §3.18.)
+- [x] Verify the single-slider side screen does not send stale values after a marker is removed (HaulingPointSliderPatch) and OniMutiplayerPatch still clears old callbacks on rebind. (2026-12-25, `hp select`/`hp slider`/`hp cap`, AGENTS.md §3.18 and simulated OniMutiplayerPatch tests.)
+- [ ] With ONI Together disabled, verify localized numbering, single-marker placement, rename, capacity, toggles, filters, copy, fill and removal with no `[MoveThisHere/MP]` log lines. (Solo path covered by unit tests; this live session did not run a solo instance.)
 
 #### OniMutiplayerPatch side-screen cleanup
 

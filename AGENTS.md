@@ -620,9 +620,9 @@ Linux (NixOS 26.11)，原生 ONI U60-766861-SCRPAN，ONI Together 0.9.1-alpha，
 
 ---
 
-#### 3.18 方案 A+：每格唯一搬运点与 ONI Together 原生同步（2026-12-25，2.6.0 代码，未实机）
+#### 3.18 方案 A+：每格唯一搬运点与 ONI Together 原生同步（2026-12-25，2.6.0）
 
-环境：Linux 开发机，本机未安装 ONI 游戏本体；仅完成源码构建与自动测试，**未执行实机双端回归**。`Oxygen_Not_Included_Together/` 为只读参考（0.9.1-alpha 源码）。测试命令：
+环境：Linux (NixOS 26.11)，原生 ONI U60-766861-SCRPAN，ONI Together 0.9.1-alpha（Steam Workshop 缓存解包验证 `mod_info.yaml: 0.9.1-alpha`），OniMutiplayerPatch 1.1.0，MoveThisHere 2.6.0 源码构建。两个隔离 `HOME`，用 `steam-run` 启动，`-batchmode -logFile <root>/<peer>.log`；主机 `ONI_TOGETHER_AUTO=host|<副本>|127.0.0.1|38101`、客机 `join|127.0.0.1|38101`，各自 `ONI_TOGETHER_KLEI_ROOT` 指向隔离 profile，独立 `ONI_TOGETHER_TEST_DIR` / `MOVETHISHERE_TEST_DIR`。客户端复制 `OxygenNotIncluded` 可执行文件到单独目录，其余文件软链接并跳过 `unity.lock`，避开 Unity 单实例锁。`steam-run` 的 bwrap 会把 `/tmp` 盖成 tmpfs，测试根必须放在 `/home/<user>/...` 下。NixOS 上 `libmonobdwgc-2.0.so` 缺 `libz.so.1`（`ldd` 报 not found），启动前 `LD_LIBRARY_PATH=/nix/store/*-zlib-1.4/lib` 才能过 Mono 加载。profile 的 `mods/Local` 目录名必须与 `mods.json` 的 `staticID` 一致（`MoveThisHereMP`），否则日志只打 `File source does not appear to be valid, skipping`。测试命令：
 
 ```bash
 nix develop --command bash -c '
@@ -634,7 +634,30 @@ nix develop --command bash -c '
 '
 ```
 
-结果：`MoveThisHere.Tests` 12 项通过；`MoveThisHere.Multiplayer.Tests` 29 项通过；`OniMutiplayerPatch.Tests` 全部通过（补丁门控与三侧屏旧回调清理不变）。`dist/MoveThisHere/mod_info.yaml` 版本 `2.6.0`。因无本机游戏安装，§3.17 的 Linux 实机环境（steam-run、原生 ONI、ONI Together Workshop/本地模组）本轮未复跑；README *2.6.0* 测试项保持未勾选，待在 Linux ONI 测试环境执行。
+构建与单测：`MoveThisHere.Tests` 12 项通过；`MoveThisHere.Multiplayer.Tests` 29 项通过；`OniMutiplayerPatch.Tests` 全部通过。`dist/MoveThisHere/mod_info.yaml` 版本 `2.6.0`。
+
+实测（主机 + 1 客户端，读 `夹层` 存档副本，`hp` 命令经 `scripts/harness.ps1`）：
+
+| 场景 | 观察 |
+|---|---|
+| 启动 | 两端日志均有 `Loading MOD dll: MoveThisHere.dll`、`OniMutiplayerPatch.dll`、`ONI_Together.dll`、`ONI_Together_API.dll`；两条 `[MoveThisHere/MP] ... installed`（stale slider releases、stored contents）；`hp status` 为 Host/Client、`session=True`。 |
+| 每格唯一 | 主机 `hp build 144496` 成功；主机与客机再 `hp build 144496` 均为 `nothing placed (invalid location?)`，两端 `hp list 144496` 仅 1 个 `HaulingPoint #1`，NetId `992889890` 一致。143856 实心格拒绝；144497 空客机建点成功并在主机出现（NetId `992889891`）。 |
+| 读档后重复 | 读回本轮保存的 `夹层.sav`，两端 `hp list` 均只保留 84136（`搬运点 #1`）与 144496（`HaulingPoint #1`、cap 1234）；主机再 `hp build 144496` 被拒。 |
+| 改名 | 主机改 `MarkerA`、客机改 `MarkerC`，两端 `hp list 144496` 均为 `MarkerC`（原生 `UserNameableChangePacket`）。 |
+| 筛选/开关 | 客机 `hp filter 144496 MarkerC add SandStone` 后两端一致；主机 `toggle spill 1`、客机 `toggle bottle 1` 后两端 spill=1、bottle=1。 |
+| 容量 | 主机 `hp cap 144496 MarkerC 1234` 后两端 cap=1234；客机 `hp cap ... 5678` 后两端 5678；主机再 4321 后两端 4321。`hp slider` 读到侧屏滑块与模型一致。 |
+| 复制设置 | 主机 `hp copy 144496 "Hauling Point #1" 144497 "HaulingPoint #1"` 后两端 144497 的 cap=4321、spill=1 一致。 |
+| 存量/掉落 | 主机 `hp fill` 后两端 stored 一致；客机本地 `hp fill` 后 4 s 内被主机快照覆回（500）；`hp remove` 后两端均无点、同格掉落 `Sandstone` 同 NetId（703923188、684131317、684131313）。 |
+| Auto-Drop | 144497 设 cap 100、stored 100、drop=1，双端 unpause 后两端同时自毁，掉落 `Sandstone` NetId `684131317` 一致。 |
+| Auto-Spill | 144498 存 Water 100、spill=1，主机拆除后两端均无点无 tile item（液体进网格）。 |
+| Auto-Bottle | `bottle 0` 时两端 `hp tags` 为 `forbidden=LiquidSource,GasSource`；`bottle 1` 时为空。 |
+
+**发现并修复（2.6.0 实机）**：
+1. 主机加载后 `HaulingPoint.Update()` 每帧抛 `NullReferenceException`（`pendingState` 未初始化）。修复：`HaulingPoint.pendingState` 改为 `readonly ... = new HaulingPointNet.PendingState()`；重测 0 条 NRE。
+2. 旧 `hp cap` 只调 `SetSliderValue`，绕过了上游原生容量包，客机容量不更新（主机 1234 / 客机 20000）。修复：`Dev/DevHarness.cs` 的 `cap` 同时执行本地 `SetSliderValue` 并通过反射调用 `ONI_Together.Patches.World.SideScreen.SideScreenSyncHelper.SyncSliderChange(point, value, 0)`（与 `SingleSliderSideScreen` 释放回调同一发送入口），再刷新已打开侧屏；新增 `hp slider <cell> <name>` 读侧屏滑块/输入值/模型值供断言。重测主机↔客机容量双向一致。实机容量测试须这样走，不要只调 `SetSliderValue`。
+3. `KSlider.OnPointerUp` 需要真实 pointer event，不能作为脚本入口；反射 `SingleSliderSideScreen_SetTarget_Patch.Send` 在主机端不会本地应用容量包（`PacketSender.SendToAllClients` 只发给其他客户端）。脚本要走 `SetSliderValue` + `SyncSliderChange` 两件事。
+
+**收尾**：停止全部测试进程（`pgrep -f OxygenNotIncluded` 为 0），删除临时 `<root>` 与客户端副本；原真实 Linux profile 与 `夹层.sav`（SHA-256 `D4DF6880…`）未改，无残留进程。
 
 ### 4. 手工兜底（脚本覆盖不到时）
 

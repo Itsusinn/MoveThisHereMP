@@ -17,7 +17,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 - `DONE` 移除 `UpstreamLifecyclePatch`、`UpstreamDeconstructPatch`，搬运点进入 `BuildingLifecycleSyncer` 的 cell + layer 生命周期。
 - `DONE` 保留 `HaulingPointStoragePacket`（存量与掉落 NetId）；`HaulingPointDespawnPacket` 保留最小 host 权威移除请求/广播，按格寻址；`HaulingPointStatePacket` 精简为仅三个开关字段。
 - `DONE` 容量改由上游 `ISingleSliderControl` 滑块路径同步，自定义包不再携带容量；复制设置由本模组三个开关字段与复制后本地容量处理。
-- `DONE` 单测、文档、Linux/dotnet Release 构建与测试（2026-12-25）；实机双端回归待 Linux ONI 测试环境（本机未安装 ONI，未执行实机验证，README 2.6.0 测试项未勾选）。
+- `DONE` 单测、文档、Linux/dotnet Release 构建与测试（2026-12-25）；实机双端回归已执行（Linux 原生 ONI + ONI Together 0.9.1-alpha，`AGENTS.md` §3.18）：每格唯一放置/拒绝、改名/筛选/容量/复制设置、开关包、存量与掉落、Auto-Drop/Auto-Spill/Auto-Bottle 均通过；实机暴露并修复 `pendingState` NRE 与 `hp cap` 容量包缺口；README 2.6.0 仍留“旧存档同格堆叠”和单机实机两项未勾。
 
 ### 旧任务
 

@@ -184,7 +184,8 @@ namespace MoveThisHere
 
         // ---- multiplayer sync -------------------------------------------------
 
-        private HaulingPointNet.PendingState pendingState;
+        // Non-null: PendingState is a reference type and Update runs before any edit.
+        private readonly HaulingPointNet.PendingState pendingState = new HaulingPointNet.PendingState();
 
         private void Update()
         {
