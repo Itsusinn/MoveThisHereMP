@@ -287,6 +287,13 @@ namespace MoveThisHere.Multiplayer
 		}
 
 		/// <summary>
+		/// A client-created marker waits for the host's spawn packet; a copy
+		/// created by ApplySpawn must not turn pending if its OnSpawn is deferred.
+		/// </summary>
+		internal static bool ShouldWaitForHostSpawn(bool loadedFromSave, bool networkSpawnConfirmed)
+			=> MP.Role == SessionRole.Client && !loadedFromSave && !MP.Applying && !networkSpawnConfirmed;
+
+		/// <summary>
 		/// Client: create a marker announced by the host, or adopt the locally
 		/// spawned pending copy if this peer was the author of the placement.
 		/// </summary>
@@ -320,6 +327,8 @@ namespace MoveThisHere.Multiplayer
 						"DEFAULT_FACADE", false, GameClock.Instance.GetTime());
 					point = built != null ? built.GetComponent<HaulingPoint>() : null;
 					if (point == null) return;
+					// OnSpawn may run after this method resets MP.Applying.
+					if (!point.isSpawned) point.NetworkSpawnConfirmed = true;
 					HaulingPointIndex.Current?.Register(point);
 				}
 
@@ -435,6 +444,9 @@ namespace MoveThisHere.Multiplayer
 				ItemSync.ApplyDropped(packet.Cell, packet.Dropped, point);
 
 			if (point == null) return;
+			// Leftover client-side contents (for example an item the host merged
+			// into another stack) must be destroyed, not released by Storage cleanup.
+			StorageContents.Discard(point);
 
 			var remote = point.GetComponent<DeconstructableHaulingPoint>();
 			if (remote != null) remote.RemoteDelete();

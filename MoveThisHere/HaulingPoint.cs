@@ -144,12 +144,13 @@ namespace MoveThisHere
             {
                 if (!loadedFromSave) HaulingPointNet.BroadcastSpawn(this);
             }
-            else if (MP.Role == SessionRole.Client && !loadedFromSave && !MP.Applying)
+            else if (HaulingPointNet.ShouldWaitForHostSpawn(loadedFromSave, NetworkSpawnConfirmed))
             {
                 // ONI Together will ask the host to build this marker; keep the
                 // local copy pending until HaulingPointSpawnPacket confirms it.
                 PendingHostSpawn = true;
             }
+            NetworkSpawnConfirmed = false;
         }
 
         private static readonly string BaseName = UI.StripLinkFormatting(STRINGS.BUILDINGS.PREFABS.HAULINGPOINT.NAME);
@@ -174,6 +175,12 @@ namespace MoveThisHere
         // the host's HaulingPointSpawnPacket confirms/rekeys it.
         [NonSerialized]
         internal bool PendingHostSpawn;
+
+        // BuildingDef.Build can defer OnSpawn until after ApplySpawn returns and
+        // MP.Applying has been reset. Mark network-created copies so their later
+        // OnSpawn does not turn them into a pending local placement.
+        [NonSerialized]
+        internal bool NetworkSpawnConfirmed;
 
         // internal, not private: Dev/DevHarness.cs presses the same user-menu
         // buttons a player clicks, so scripted tests exercise the real handler.

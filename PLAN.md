@@ -18,6 +18,7 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 - `DONE` `just release` 构建、测试、发布 MoveThisHere 并回读校验，2.4.1 已发布（AGENTS.md §10.5）。
 - `DONE` MoveThisHere 2.5.0 已按 legacy ZIP 流程发布并完成桌面回读与 SteamCMD 校验（AGENTS.md §10.8）。
+- `DONE` MoveThisHere 2.5.1 修复同格生成 pending 与掉落合并重复并重新发布，桌面回读与 SteamCMD 校验通过（AGENTS.md §3.17、§10.9）。
 
 ### SteamCMD
 
@@ -34,9 +35,10 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 - `DONE` 1.0.1 已按 legacy ZIP 流程发布并通过 SteamCMD 匿名校验（AGENTS.md §10.7）。
 - `DONE` 补丁工坊简中名改为「缺氧联机修复补丁」，随心搬运的中英文简介已注明联机依赖并链接到补丁。
 - `DONE` 迁移到 ONI Together 0.9.1-alpha：目标版本门控改读 `mod_info.yaml`（回退程序集版本），删除已被上游生命周期/世界更新修复的 `BuildOrders`、`TileUpdates`，版本升至 1.1.0（`tests/OniMutiplayerPatch.Tests`）。
-- `DONE` 检测到不适配的 ONI Together 版本时记录 inactive 并延迟到前端就绪后弹出模态警告窗（`CompatibilityWarning.cs`）。
+- `DONE` 检测到不适配的 ONI Together 版本时记录 inactive 并延迟到前端就绪后弹出模态警告窗（`CompatibilityWarning.cs`）；实机确认弹窗内容（AGENTS.md §3.17）。
 - `DONE` 1.1.0 已按 legacy ZIP 流程发布并完成桌面回读与 SteamCMD 校验（AGENTS.md §10.8）。
-- `TODO` 在 ONI Together 0.9.1-alpha 实机复测侧屏单/整数滑块与复选框重绑。
+- `DONE` 单滑块侧屏在 ONI Together 0.9.1-alpha 实机重绑通过，ONI Together 回调不累积（AGENTS.md §3.17）。
+- `TODO` 整数滑块与复选框侧屏在 ONI Together 0.9.1-alpha 实机重绑。
 - `TODO` 有可用的整数滑块目标后补做实机重绑和改值。目前仅模拟覆盖（AGENTS.md §3.15）。
 - `TODO` 复查普通砖拆除后返料的落点与时序，比较连续多格快照和同一 NetId（AGENTS.md §3.15）。
 
@@ -57,7 +59,9 @@ MoveThisHere 的状态板：现在做什么、还剩什么、哪些明确不做�
 
 - `DONE` 迁移到 ONI Together 0.9.1-alpha：上游已修复拖建重复发包和普通砖换材后世界更新破坏新砖，删除 `OniMutiplayerPatch/BuildOrders.cs`、`TileUpdates.cs` 和 `MoveThisHere/Multiplayer/BuildToolPatch.cs`、`BuildPacketPatch.cs`、`BuildPacketFields.cs`、`UpstreamBuildDedup.cs`，并去掉 `UpstreamDeconstructPatch` 的客户端过滤；`MoveThisHere` 版本升至 2.5.0。
 - `DONE` 适配 ONI Together 0.9.1-alpha 建筑生命周期：`UpstreamLifecyclePatch` 把搬运点排除出按 cell + layer 跟踪的 `BuildingLifecycleSyncer`，新增 `HaulingPointSpawnPacket` 同步主机的搬运点生成（作者客户端接管本地待确认副本，其他客户端按主机快照创建）。
-- `TODO` 在 ONI Together 0.9.1-alpha 实机复测搬运点放置、拆除、内容、掉落、设置、筛选与侧屏（新生命周期 `BuildingLifecycleSyncer` 与 `HaulingPointSpawnPacket` 路径）。
+- `DONE` 2.5.1 修复同格堆叠生成：延迟 `OnSpawn` 的观察者副本保持 host-confirmed；新增 `ShouldWaitForHostSpawn` 与单测。
+- `DONE` 2.5.1 修复拆除掉落合并重复：主机等掉落堆叠稳定后发送 diff，客机删点前丢弃遗留本地存储副本；单测与实机合并验证（AGENTS.md §3.17）。
+- `DONE` 在 ONI Together 0.9.1-alpha 实机复测搬运点放置、拆除、内容、掉落、设置、筛选与侧屏（AGENTS.md §3.17）。
 
 ## P2 验收项
 

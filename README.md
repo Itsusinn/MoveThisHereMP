@@ -352,7 +352,15 @@ Each state machine has one owner; change it there rather than re-deriving its st
 
 ### In-game test plan
 
-Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below cover one Chinese host and one English client unless stated otherwise. Earlier checks apply to the builds tested on their dates. The 0.9.1-alpha migration removes the old BuildPacket and DeconstructCompletePacket workarounds; the remaining placement, removal, contents and side-screen paths still need an in-game LAN regression pass on 0.9.1-alpha.
+Stage 7 used MoveThisHere 2.4.0 with ONI Together 0.8.2-alpha. LAN results below cover one Chinese host and one English client unless stated otherwise. Earlier checks apply to the builds tested on their dates. The 0.9.1-alpha migration removes the old BuildPacket and DeconstructCompletePacket workarounds; the migration placement, removal, contents, drop, settings, filter and side-screen paths were regression-tested on 2026-12-25 (see below, AGENTS.md §3.17).
+
+#### ONI Together 0.9.1-alpha migration
+
+- [x] Place markers from both peers and stack up to four on one cell; every sibling appears on both peers. (2026-12-25, Linux two-instance LAN, `hp build`/`hp list` and lifecycle/spawn logs.)
+- [x] Remove stacked markers from either peer without removing survivors; rename, capacity, toggles, filters and copy-settings stay in sync. (2026-12-25, `hp remove`, `hp rename`, `hp filter`, `hp toggle`, `hp copy` and dumps.)
+- [x] Stored contents broadcast live and client-local fills revert to the host; removing a marker whose dropped stack merges with ground items leaves one matching stack on both peers, and spilled liquid leaves no item. (2026-12-25, `hp fill`, `hp remove`, `items` and `dumpc`.)
+- [x] Rebind the real single-slider side screen between stacked markers without accumulating ONI Together callbacks. (2026-12-25, scripted selection and callback inspection.)
+- [x] Show the modal warning when an unsupported ONI Together version is loaded. (2026-12-25, isolated profile with 0.8.2-alpha metadata.)
 
 #### Vanilla Move To
 

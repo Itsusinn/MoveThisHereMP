@@ -186,6 +186,7 @@ public sealed class BuildingDef(string prefabId)
 {
     public string PrefabID = prefabId;
     public ObjectLayer ObjectLayer = ObjectLayer.MovePlacer;
+    public static bool DeferBuildSpawn;
     public ObjectLayer ReplacementLayer = ObjectLayer.NumLayers;
     public bool Replaceable;
 
@@ -196,7 +197,7 @@ public sealed class BuildingDef(string prefabId)
         float temperature, string facade, bool playsound, float time)
     {
         BuildingDef_HaulingPointMaterial_Patch.Prefix(this, ref elements, ref temperature);
-        var marker = PrefabID == HaulingPointConfig.Id ? new HaulingPoint(cell, "Marker") : null;
+        var marker = PrefabID == HaulingPointConfig.Id ? new HaulingPoint(cell, "Marker") { isSpawned = !DeferBuildSpawn } : null;
         var building = new GameObject(elements[0].Name, temperature, marker)
         {
             BuildingComponent = new Building { Def = this },
@@ -358,6 +359,7 @@ namespace MoveThisHere
         public bool isSpawned = true;
         public bool Removing;
         public bool PendingHostSpawn;
+        public bool NetworkSpawnConfirmed;
         public readonly DeconstructableHaulingPoint Removal = new();
         public readonly Storage StorageData = new();
         public readonly KSelectable Selectable = new();

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using MoveThisHere.Multiplayer;
 
@@ -88,12 +90,88 @@ namespace MoveThisHere
             var before = ItemSync.CaptureCell != null ? ItemSync.CaptureCell(cell) : null;
             LocalDeconstruct(dropContents: true);
 
-            // DropAll has put the real items on the cell; send only what it added or
-            // grew, so clients adopt the host's NetIds instead of their local copy
-            // (which may have been numbered for a different cell).
-            var after = ItemSync.CaptureCell != null ? ItemSync.CaptureCell(cell) : null;
-            var dropped = ItemDropSync.Diff(before, after);
-            HaulingPointNet.BroadcastDespawn(cell, key, dropped);
+            // ONI may merge a dropped stack with an existing one on a later frame.
+            // Capture after a short delay so clients receive the host's real result
+            // instead of a transient unmerged stack under a different NetId.
+            DeferDropBroadcast(cell, key, before);
+        }
+
+        private sealed class PendingDrop
+        {
+            public int DueFrame;
+            public int Cell;
+            public string Key;
+            public List<HaulingPointStoragePacket.Item> Before;
+            public List<HaulingPointStoragePacket.Item> LastAfter;
+        }
+
+        private static readonly Queue<PendingDrop> pendingDrops = new Queue<PendingDrop>();
+        private static DespawnDelayBehaviour delayBehaviour;
+
+        private static void DeferDropBroadcast(int cell, string key, List<HaulingPointStoragePacket.Item> before)
+        {
+            pendingDrops.Enqueue(new PendingDrop
+            {
+                DueFrame = Time.frameCount + 2,
+                Cell = cell,
+                Key = key,
+                Before = before,
+            });
+            if (delayBehaviour != null) return;
+
+            var host = new GameObject("MoveThisHere_DespawnDelay");
+            UnityEngine.Object.DontDestroyOnLoad(host);
+            delayBehaviour = host.AddComponent<DespawnDelayBehaviour>();
+        }
+
+        private static bool SameItems(List<HaulingPointStoragePacket.Item> a, List<HaulingPointStoragePacket.Item> b)
+        {
+            if (a == null || b == null) return ReferenceEquals(a, b);
+            if (a.Count != b.Count) return false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (a[i].NetId != b[i].NetId || a[i].Prefab != b[i].Prefab ||
+                    Math.Abs(a[i].Mass - b[i].Mass) > 0.001f) return false;
+            }
+            return true;
+        }
+
+        internal static void FlushPendingDrops()
+        {
+            if (pendingDrops.Count == 0) return;
+            if (!MP.InSession || MP.Role != SessionRole.Host || Game.Instance == null || Game.IsQuitting())
+            {
+                pendingDrops.Clear();
+                return;
+            }
+
+            int frame = Time.frameCount;
+            int count = pendingDrops.Count;
+            for (int n = 0; n < count; n++)
+            {
+                var pending = pendingDrops.Dequeue();
+                if (frame < pending.DueFrame)
+                {
+                    pendingDrops.Enqueue(pending);
+                    continue;
+                }
+
+                // Wait for ONI's ground stack merge to settle: the first capture can
+                // still contain the temporary unmerged stack beside the merged one.
+                var after = ItemSync.CaptureCell != null ? ItemSync.CaptureCell(pending.Cell) : null;
+                if (!SameItems(pending.LastAfter, after))
+                {
+                    pending.LastAfter = after;
+                    pending.DueFrame = frame + 1;
+                    pendingDrops.Enqueue(pending);
+                    continue;
+                }
+
+                // DropAll has put the real items on the cell; send only what it added or
+                // grew, so clients adopt the host's NetIds instead of their local copy.
+                var dropped = ItemDropSync.Diff(pending.Before, after);
+                HaulingPointNet.BroadcastDespawn(pending.Cell, pending.Key, dropped);
+            }
         }
 
         /// <summary>Client: the host already removed it, so just drop our copy.</summary>
@@ -136,5 +214,10 @@ namespace MoveThisHere
 
 
 
+    }
+
+    internal sealed class DespawnDelayBehaviour : MonoBehaviour
+    {
+        private void Update() => DeconstructableHaulingPoint.FlushPendingDrops();
     }
 }

@@ -14,6 +14,7 @@ Run("Local marker build normalizes material and temperature", PlacementMaterial)
 Run("Instant build material and temperature stay normalized", InstantPlacementMaterial);
 Run("Upstream lifecycle skips hauling point markers", LifecycleExclusion);
 Run("Spawn broadcast creates markers on observers and adopts the author copy", SpawnBroadcast);
+Run("Deferred observer spawn stays confirmed when OnSpawn runs later", DeferredObserverSpawn);
 Run("Rename hooks select only SetName and the upstream IPacket sender", InstallRenameHooks);
 Run("Cross-language stacks agree across spawn orders and saved names", CrossLanguageNames);
 Run("Single player keeps localized numbering and saved titles", SoloNames);
@@ -229,6 +230,35 @@ static void SpawnBroadcast()
         (author.Capacity, author.WillSelfDestruct, author.willSpill, author.allowManualPumpingStationFetching),
         "Author marker settings");
     Equal(1, HaulingPointIndex.Current.Snapshot().Count(p => p == author), "No duplicate author marker");
+}
+
+static void DeferredObserverSpawn()
+{
+    const int cell = 26;
+    MP.UsePeer(3);
+    Grid.Objects[cell, 0] = null;
+    BuildingDef.DeferBuildSpawn = true;
+    try
+    {
+        new HaulingPointSpawnPacket
+        {
+            Cell = cell,
+            Key = "HaulingPoint #1",
+            Capacity = 1500f,
+        }.OnDispatched();
+    }
+    finally { BuildingDef.DeferBuildSpawn = false; }
+
+    var created = Grid.Objects[cell, 0]?.GetComponent<HaulingPoint>();
+    Equal(true, created != null, "Deferred observer marker exists");
+    Equal(false, created.isSpawned, "Fixture models a build whose OnSpawn is still pending");
+    Equal(true, created.NetworkSpawnConfirmed, "ApplySpawn marks the copy before OnSpawn");
+    Equal(false, HaulingPointNet.ShouldWaitForHostSpawn(false, created.NetworkSpawnConfirmed),
+        "Deferred OnSpawn does not make a host-confirmed marker pending");
+    created.PendingHostSpawn = HaulingPointNet.ShouldWaitForHostSpawn(false, created.NetworkSpawnConfirmed);
+    Equal(false, created.PendingHostSpawn, "How a later stack could adopt the wrong marker");
+    Equal(true, HaulingPointNet.ShouldWaitForHostSpawn(false, false),
+        "An author's unconfirmed local marker still waits for the host");
 }
 
 static void InstallRenameHooks()
@@ -966,6 +996,8 @@ static void StorageAdoptsGhost()
 static void DespawnAppliesDrops()
 {
     var marker = new HaulingPoint(8, "Marker");
+    var leftover = new UnityEngine.GameObject("SandStone", 293f, null);
+    marker.StorageData.items.Add(leftover);
     MP.UsePeer(2, marker);
 
     int seenCell = 0;
@@ -991,6 +1023,7 @@ static void DespawnAppliesDrops()
         Equal(8, seenCell, "the drop snapshot is applied to the removal cell");
         Equal(1, seen.Count, "every dropped item is applied");
         Equal(true, ReferenceEquals(marker, seenPoint), "the marker is passed to the adoption path");
+        Equal(0, marker.StorageData.items.Count, "leftover client contents are discarded before cleanup");
         Equal(1, marker.Removal.Deletions, "the marker is deleted after its items were adopted");
     }
     finally

@@ -32,5 +32,7 @@ For a Workshop release, use `dist/OniMutiplayerPatch/` as a separate item with i
 
 ## In-game test plan
 
-- [ ] Alternate buildings and release the slider or toggle the checkbox with ONI Together 0.9.1-alpha; each control should write only to the current target. Cover single-slider, integer-slider and checkbox panels.
-- [ ] Enable MoveThisHere alongside the patch and verify stacked markers, filters, settings and panel refresh on 0.9.1-alpha.
+- [x] Alternate Hauling Point targets and verify the single-slider side screen keeps one ONI Together callback per control without stale targets. (2026-12-25, Linux LAN with callback inspection; AGENTS.md §3.17.)
+- [ ] Alternate buildings and release the slider or toggle the checkbox with ONI Together 0.9.1-alpha for integer-slider and checkbox panels. (No in-game integer-slider target has been found; simulated coverage only.)
+- [x] Show the modal warning dialog with the detected and required versions when ONI Together is not 0.9.1-alpha. (2026-12-25, isolated profile with 0.8.2-alpha metadata.)
+- [x] Enable MoveThisHere alongside the patch and verify stacked markers, filters, settings and panels on 0.9.1-alpha. (2026-12-25, Linux LAN; AGENTS.md §3.17.)

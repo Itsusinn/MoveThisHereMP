@@ -105,6 +105,33 @@ namespace MoveThisHere.Multiplayer
 			finally { MP.Applying = wasApplying; }
 		}
 
+		/// <summary>
+		/// Client removal: drop the marker's local copy of the contents without
+		/// releasing it to the ground. The host's removal packet already applied the
+		/// real dropped items; anything still in this storage (a merged-away NetId or
+		/// liquid the host spilled) would otherwise become a duplicate on deletion.
+		/// </summary>
+		internal static void Discard(HaulingPoint point)
+		{
+			var storage = point.GetComponent<Storage>();
+			if (storage == null) return;
+
+			bool wasApplying = MP.Applying;
+			MP.Applying = true;
+			try
+			{
+				if (storage.items == null) return;
+				for (int i = storage.items.Count - 1; i >= 0; i--)
+				{
+					var existing = storage.items[i];
+					if (existing == null) continue;
+					storage.Remove(existing, false);
+					if (existing != null) Util.KDestroyGameObject(existing);
+				}
+			}
+			finally { MP.Applying = wasApplying; }
+		}
+
 		/// <summary>Old behaviour for peers without ONI Together: rebuild from scratch.</summary>
 		private static void ReplaceLocally(Storage storage, List<HaulingPointStoragePacket.Item> items, HaulingPoint point)
 		{

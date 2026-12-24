@@ -595,6 +595,31 @@ TestRoot 在 `%TEMP%\mth_move_1220_2302` 下。备份原档及配置，复制游
 
 ---
 
+#### 3.17 Linux 原生双实例 ONI Together 0.9.1-alpha 回归（2026-12-25）
+
+Linux (NixOS 26.11)，原生 ONI U60-766861-SCRPAN，ONI Together 0.9.1-alpha，MoveThisHere 2.5.1 源码构建（修复前先复现 2.5.0 问题），OniMutiplayerPatch 1.1.0。两个隔离的 `HOME` profile，用 `steam-run` 启动，`-batchmode -logFile <root>/<peer>.log`；主机和客机各自用 `ONI_TOGETHER_AUTO=host|<副本>|127.0.0.1|38101` / `join|127.0.0.1|38101`、`ONI_TOGETHER_KLEI_ROOT` 指向该 profile 自身，独立 `ONI_TOGETHER_TEST_DIR` / `MOVETHISHERE_TEST_DIR` 给 `scripts/harness.ps1`。第二个进程需要复制 `OxygenNotIncluded` 可执行文件到单独目录并软链接其余游戏文件，避开 Unity `unity.lock`；临时探针模组只用于读侧屏回调、存储 NetId 与 `OnSpawn/OnCleanUp` 事件，不随模组发布。
+
+**测试环境注意**：ONI 从 Steam Workshop 缓存解包 Steam 条目后，ONI Together 的 Steam 条目会在读档/启动后期出现 `enabledForDlc` 丢失 `EXPANSION1_ID`，导致 `SteamModListSynced` 认为版本不匹配。为不修改上游，本机测试 profile 把 ONI Together 放到 `mods/Local/ONI_Together`（Local 条目 active），保留 Steam 条目为 disabled；MoveThisHere 与 OniMutiplayerPatch 仍按已发布 Steam 条目加载。原真实 Linux profile 与存档未改，原 `夹层.sav` SHA-256 `D4DF6880…` 保持。
+
+| 场景 | 观察 |
+|---|---|
+| 双端启动 | 两端日志均有 MoveThisHere 6 条 `[MoveThisHere/MP] ... installed`（含 lifecycle exclusion）、OniMutiplayerPatch 3 条 `... installed`、两端 `hp status` 为 Host/Client 且 `session=True`。 |
+| 同格堆叠与生成 | 主机在 144496 连建 3 点，客机再建第 4 点；双端 `hp list 144496` 均为 4 个点（`HaulingPoint #1..4`）。探针 `HP.OnSpawn ... pending=False`（主机广播创建的副本）；客机自己建造的副本先 `pending=True`，收到 spawn 包后确认。修复前客机只看到旧点被改名/覆盖。 |
+| 同格拆除 | 客机 `hp remove 144496 "HaulingPoint #2"`，主机 `hp remove 144496 "HaulingPoint #3"`；每步双端均只剩应存活的 `#1/#4`，幸存点属性与名称不变，探针只记录被删点的 `OnCleanUp`。 |
+| 改名、筛选、设置、复制 | 主机/客机分别改名 `MarkerA`/`MarkerB`，双向重名尝试均被拒绝；主机 `hp cap ... 1234`、客机 `toggle spill 1` / `bottle 1`、客机 `hp filter ... add SandStone`、客机 `hp copy MarkerA MarkerB` 后双端 `hp list`、`hp filter`、`hp tags` 与 `hp dump` 一致（`mth_copy.json` points 逐字段相同）。 |
+| 存量与客户端覆盖 | 主机 `hp fill MarkerA SandStone 500` + `Water 100` 后双端 stored=600，items 一致；客机本地 `hp fill ... Copper 300` 瞬时 900，3 s 后被主机快照覆回 600，主机保持 600。 |
+| 拆除掉落与合并 | `MarkerA` spill=0 拆除后双端 144496 均为 `Water` 100 NetId `337847794` + `SandStone` 500 NetId `703923188`。随后在同格已有 500 SandStone 上拆除存有 150 SandStone 的 `MarkerB`：主机/客机均为单个 SandStone 650 NetId `703923188`。修复前掉落包含瞬时未合并的 `SandStone/150/NetId 689505268`，客机留下重复 150。 |
+| Auto-Spill=1 拆除 | 144497 建点、存 Water 100、客机 `toggle spill 1`、主机拆除；双端 `hp list` 均无点、`items 144497` 均无物品，无遗留本地存储副本。 |
+| Auto-Drop | 2.5.0 构建中 144496 设 cap 100 / stored 150 / drop=1，双方 unpause 后两端均自毁；该轮暴露上述合并重复，最终构建用正常拆除复核了同一掉落后合并路径。 |
+| 侧屏单滑块 | 主机/客机依次 `hp select 144498 "HaulingPoint #1"`、`#2`，再选回 `#1`；探针 `screens` 显示 `SingleSliderSideScreen` target 正确切换，`onReleaseHandle` 中 ONI Together 上游委托始终 1 条（`...SingleSliderSideScreen_SetTarget_Patch...b__1x1`）加 1 条原生 `SliderSet::<SetupSlider>b__8_0x1`，没有累积；`hp panel` 的 slider/input 与选中点一致。 |
+| 不适配版本弹窗 | 独立 profile 把 `mods/Local/ONI_Together/mod_info.yaml` 改为 `0.8.2-alpha`，单实例进主菜单；日志 `[OniMutiplayerPatch] ONI Together 0.8.2-alpha is not supported (requires 0.9.1-alpha); patch inactive`，探针读到活动 `ConfirmDialogScreen`：`title=OniMutiplayerPatch`、`text=ONI Together 0.8.2-alpha is not supported (requires 0.9.1-alpha). OniMutiplayerPatch is inactive.`。 |
+
+**发现并修复（MoveThisHere 2.5.1）**：`ApplySpawn` 创建副本后 `OnSpawn` 延迟执行、`MP.Applying` 已复位，副本被误标 `PendingHostSpawn`，下一次同格生成会将它当成待确认副本改名复用；新增 `NetworkSpawnConfirmed` / `ShouldWaitForHostSpawn` 并加单测。拆除掉落时 `Storage.DropAll` 的瞬时未合并栈与客机存储副本会留下重复堆叠；主机等连续两帧捕获一致后再发 despawn diff，客机删点前 `StorageContents.Discard` 清掉残留副本，并加单测。全量测试 `MoveThisHere.Tests`、`MoveThisHere.Multiplayer.Tests`、`OniMutiplayerPatch.Tests` 通过。
+
+**收尾**：停止全部测试进程，删除隔离 HOME、副本、临时游戏目录与临时探针；原 Linux profile 和原存档保持 `D4DF6880…`，无游戏残留进程。
+
+---
+
 ### 4. 手工兜底（脚本覆盖不到时）
 
 #### 4.1 启动（手工）
@@ -988,4 +1013,10 @@ $probe  = '<repo-root>\_tools\probe\bin\Release\net8.0\probe.dll'
 - `MoveThisHere` `3860247527` 2.5.0：revision `1797838330` → `1798136172`，ZIP `382066` 字节，云端文件名 `oni_3860247527_ee9a879d35c3.zip`，`CommitPublishedFileUpdate k_EResultOK`，桌面回读 11 个文件 SHA-256 与 `dist/MoveThisHere` 一致。
 - `OniMutiplayerPatch` `3858840375` 1.1.0：revision `1798132258` → `1798136181`，ZIP `81173` 字节，云端文件名 `oni_3858840375_0db35b8ebf4e.zip`，`CommitPublishedFileUpdate k_EResultOK`，桌面回读 4 个文件 SHA-256 与 `dist/OniMutiplayerPatch` 一致。
 - SteamCMD 匿名 `-Action Verify` 两个条目均识别为 `*_legacy.bin` 并逐项 SHA-256 通过。仅提交内容，未通过 API 更新工坊文案、标签、依赖或预览。
+
+#### 10.9 MoveThisHere 2.5.1 修复同格生成与掉落合并（2026-12-25）
+
+- 修复同格堆叠副本延迟 `OnSpawn` 误标 pending，以及主机拆除掉落与已有地面堆叠合并时客机遗留重复物品（见 §3.17）；`mod_info.yaml` 升至 `2.5.1`，三项测试通过。
+- 发布：`MoveThisHere` `3860247527` revision `1798136172` → `1798140004`，ZIP `383087` 字节，云端文件名 `oni_3860247527_c7a53bdee390.zip`，`CommitPublishedFileUpdate k_EResultOK`，桌面回读 11 个文件 SHA-256 与 `dist/MoveThisHere` 一致。
+- SteamCMD 匿名 `-Action Verify` 对 MoveThisHere（11 个文件）与未改动的 OniMutiplayerPatch 1.1.0（4 个文件）均通过 `*_legacy.bin` 校验。仅提交内容，未更新工坊文案、标签、依赖或预览。
 
