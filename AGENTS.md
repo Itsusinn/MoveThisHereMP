@@ -982,3 +982,10 @@ $probe  = '<repo-root>\_tools\probe\bin\Release\net8.0\probe.dll'
 - SteamCMD 匿名 `-Action Verify` 也按 `*_legacy.bin` 校验通过（4 个文件全部匹配）。未更新工坊文案、标签、依赖或预览。
 - `flake.nix`/`flake.lock` 提供 `dotnet-sdk_8` 和 `powershell`，`nix develop` 可运行构建、三项测试和 `scripts/workshop.ps1`。
 
+#### 10.8 MoveThisHere 2.5.0 与 OniMutiplayerPatch 1.1.0 legacy ZIP 发布（2026-12-25）
+
+- 环境：Linux、PowerShell 7.6.9（Nix）、.NET SDK 8.0.428，已登录条目所有者的桌面 Steam。运行 `pwsh scripts/workshop.ps1 -Mod <mod> -Action Publish -Desktop -NoBuild -GameManaged '<game>/OxygenNotIncluded_Data/Managed'`。
+- `MoveThisHere` `3860247527` 2.5.0：revision `1797838330` → `1798136172`，ZIP `382066` 字节，云端文件名 `oni_3860247527_ee9a879d35c3.zip`，`CommitPublishedFileUpdate k_EResultOK`，桌面回读 11 个文件 SHA-256 与 `dist/MoveThisHere` 一致。
+- `OniMutiplayerPatch` `3858840375` 1.1.0：revision `1798132258` → `1798136181`，ZIP `81173` 字节，云端文件名 `oni_3858840375_0db35b8ebf4e.zip`，`CommitPublishedFileUpdate k_EResultOK`，桌面回读 4 个文件 SHA-256 与 `dist/OniMutiplayerPatch` 一致。
+- SteamCMD 匿名 `-Action Verify` 两个条目均识别为 `*_legacy.bin` 并逐项 SHA-256 通过。仅提交内容，未通过 API 更新工坊文案、标签、依赖或预览。
+
