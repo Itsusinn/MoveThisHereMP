@@ -1059,3 +1059,8 @@ $probe  = '<repo-root>\_tools\probe\bin\Release\net8.0\probe.dll'
 - 发布：`MoveThisHere` `3860247527` revision `1798136172` → `1798140004`，ZIP `383087` 字节，云端文件名 `oni_3860247527_c7a53bdee390.zip`，`CommitPublishedFileUpdate k_EResultOK`，桌面回读 11 个文件 SHA-256 与 `dist/MoveThisHere` 一致。
 - SteamCMD 匿名 `-Action Verify` 对 MoveThisHere（11 个文件）与未改动的 OniMutiplayerPatch 1.1.0（4 个文件）均通过 `*_legacy.bin` 校验。仅提交内容，未更新工坊文案、标签、依赖或预览。
 
+
+#### 10.10 MoveThisHere 2.6.0 legacy ZIP 与中英文工坊文案发布（2026-12-25）
+
+- 内容：Linux、PowerShell 7.6.9（Nix）、.NET SDK 8.0.428，已登录条目所有者的桌面 Steam。运行 `pwsh scripts/workshop.ps1 -Mod MoveThisHere -Action Publish -Desktop -NoBuild -GameManaged '<game>/OxygenNotIncluded_Data/Managed'`：`MoveThisHere` `3860247527` revision `1798140004` → `1798165438`，ZIP `374872` 字节，云端文件名 `oni_3860247527_b419af959317.zip`，`CommitPublishedFileUpdate k_EResultOK`，桌面回读 11 个文件 SHA-256 与 `dist/MoveThisHere` 一致（差异文件为 `mod_info.yaml`、`MoveThisHere.dll`、`MoveThisHere.pdb`）。
+- 文案：`workshop/desc_en.txt` 与 `workshop/desc_zh.txt` 更新为 2.6.0 每格唯一搬运点与 ONI Together 原生同步说明（4859 / 4895 字节）；备份原英文/简中描述与 metadata 后，用 Steamworks `SetItemUpdateLanguage` + `SetItemTitle` + `SetItemDescription` 分别提交，两次均 `k_EResultOK`；`SetLanguage` + `SetReturnLongDescription` 回读 `descExact=True`、`titleOk=True`。工坊标签、依赖、预览与 OniMutiplayerPatch 条目未改。
