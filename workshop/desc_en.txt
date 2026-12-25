@@ -11,7 +11,7 @@ Forked from DoctorFeelGoodMD's [b]Move This Here[/b]. Single player works withou
 [h2]The Hauling Point[/h2]
 This mod adds a single temporary building—the [b]Hauling Point[/b]—designed for fast, precise relocation rather than permanent storage:
 [list]
-[*][b]Free & Instant:[/b] Costs no materials, requires no research, builds instantly, can share a cell with other buildings, and can even be placed in mid-air.
+[*][b]Free & Instant:[/b] Costs no materials, requires no research, builds instantly, can share a cell with other buildings, and can even be placed in mid-air; only one Hauling Point may occupy a cell.
 [*]Remove all Hauling Points on a cell before using the game's [b]Move To[/b] command to send an item there. If a move is pending, let it finish or cancel it before placing a Hauling Point.
 [*][b]Solids, Liquids & Gases:[/b] Works like a storage bin filter, except it also accepts liquids and gases. Duplicants deliver selected materials via Storing chores.
 [*][b]Instant Drop on Removal:[/b] Click [b]Remove[/b] (or drag the deconstruct tool) to instantly remove the marker and drop all collected resources right on the spot.
@@ -37,17 +37,17 @@ Before joining, make sure everyone has [b]ONI Together[/b], [b]OniMutiplayerPatc
 
 [b]What stays in sync:[/b]
 [list]
-[*][b]Placement:[/b] Including cells already occupied by another building.
+[*][b]Placement:[/b] One Hauling Point per cell; it may still share that cell with another building. A second marker on the same cell is rejected on both host and client.
 [*][b]Removal & Auto-Drop:[/b] Items are dropped only once, by the host.
-[*][b]Settings:[/b] You can adjust capacity while another player changes [b]Auto-Bottle[/b], [b]Auto-Drop[/b] or [b]Auto-Spill[/b]. Both edits stick. If you change the same setting, the last edit the host processes wins.
-[*][b]Material filters[/b] sync independently for each Hauling Point, even on the same cell. Rejoining players receive the host's selections.
-[*][b]Names:[/b] New multiplayer markers use the same numbering in every language, starting at HaulingPoint #1 on each cell. Saved names are preserved, custom names sync across players, and single-player names stay localized.
+[*][b]Settings:[/b] Capacity uses ONI Together's native slider sync. You can adjust capacity while another player changes [b]Auto-Bottle[/b], [b]Auto-Drop[/b] or [b]Auto-Spill[/b]; both edits stick. If you change the same setting, the last edit the host processes wins.
+[*][b]Material filters[/b] sync through ONI Together's native filter sync; rejoining players receive the host's selections.
+[*][b]Names:[/b] New multiplayer markers use the same numbering in every language, starting at HaulingPoint #1 on each cell. Saved names are preserved, renames sync through ONI Together's native name packet, and single-player names stay localized.
 [*][b]Stored contents:[/b] What a Hauling Point holds is mirrored to every client, including after a reconnect; the host is authoritative.
 [/list]
 
 [b]Known limitations:[/b]
 [list]
-[*][b]Multiple Hauling Points on one cell:[/b] Stacked markers on the same cell are identified by name. Give them distinct names, and if a rename is still syncing, wait a moment before changing their settings.
+[*][b]Old saves with stacked markers:[/b] Only the first Hauling Point on a cell stays live; extra markers from a pre-2.6.0 save are rejected on load and are not deleted automatically. Remove them manually.
 [/list]
 
 [h2]Notes[/h2]
